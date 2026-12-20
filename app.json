@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Tayyar",
+    "slug": "tayyar",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "tayyar",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Tayyar needs your location to find the nearest ready hospital in Dombivli and share live pickup/ambulance coordinates."
+      }
+    },
+    "android": {
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Tayyar — Golden-Hour Ambulance Routing (Dombivli)",
+      "shortName": "Tayyar",
+      "backgroundColor": "#090D12",
+      "themeColor": "#14B8A6"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Tayyar to access your location to pinpoint pickup, show nearby ready hospitals, and share live ambulance tracking."
+        }
+      ],
+      "expo-audio"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

@@ -1,0 +1,450 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { DOMBIVLI_CENTER, MUMBAI_FLOOD_ZONES } from '@/constants/mumbai';
+import { colors, getReadinessColor, radii } from '@/constants/theme';
+import { computeGeneralReadiness } from '@/lib/match';
+import { GeoJsonLineString, HospitalWithCapacity, PickupLocation } from '@/types';
+
+const TypedWebView = WebView as unknown as ComponentType<Record<string, unknown>>;
+
+export interface AmbulanceMarker {
+  id: string;
+  callsign: string;
+  lat: number;
+  lng: number;
+  status?: string;
+}
+
+export interface HospitalMapProps {
+  hospitals?: HospitalWithCapacity[];
+  pickup?: PickupLocation | null;
+  ambulance?: AmbulanceMarker | null;
+  selectedHospitalId?: string | null;
+  candidateIds?: string[];
+  excludedHospitalIds?: string[];
+  routeGeoJson?: GeoJsonLineString | null; // Patient -> Hospital
+  pickupRouteGeoJson?: GeoJsonLineString | null; // Ambulance -> Patient
+  monsoonMode?: boolean;
+  onMapClick?: (lat: number, lng: number) => void;
+  onSelectHospital?: (hospitalId: string) => void;
+  height?: number | string;
+}
+
+interface SerializedHospital {
+  id: string;
+  shortName: string;
+  area: string;
+  type: string;
+  lat: number;
+  lng: number;
+  feedStatus: string;
+  phone?: string;
+  readiness: number;
+  color: string;
+  icuFree: number;
+  ventFree: number;
+  erLoad: number;
+  specs: string;
+}
+
+interface MapPayload {
+  hospitals: SerializedHospital[];
+  pickup: PickupLocation | null;
+  ambulance: AmbulanceMarker | null;
+  selectedHospitalId: string | null;
+  candidateIds: string[];
+  excludedHospitalIds: string[];
+  routeCoords: [number, number][];
+  pickupRouteCoords: [number, number][];
+  monsoonMode: boolean;
+}
+
+const LEAFLET_HTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #0B0F14;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .leaflet-tile-pane {
+      filter: brightness(0.68) invert(1) contrast(2.2) hue-rotate(195deg) saturate(0.28) brightness(0.72);
+    }
+    .leaflet-popup-content-wrapper {
+      background: #141C27;
+      color: #F1F5F9;
+      border: 1px solid #2E3F57;
+      border-radius: 10px;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.55);
+    }
+    .leaflet-popup-tip { background: #141C27; }
+    .leaflet-control-attribution {
+      background: rgba(9, 13, 18, 0.78) !important;
+      color: #64748B !important;
+      font-size: 9px !important;
+    }
+    .leaflet-control-attribution a { color: #94A3B8 !important; }
+    .amb-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 11px;
+      background: #0EA5E9;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 0 0 6px rgba(14,165,233,0.32), 0 4px 12px rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: #fff;
+      font-weight: 900;
+    }
+    .hosp-label {
+      background: rgba(11,15,20,0.88);
+      color: #E2E8F0;
+      border: 1px solid #222F42;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    var FLOOD_ZONES = ${JSON.stringify(MUMBAI_FLOOD_ZONES)};
+    var map = L.map('map', { zoomControl: true }).setView([${DOMBIVLI_CENTER.lat}, ${DOMBIVLI_CENTER.lng}], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 18
+    }).addTo(map);
+
+    var layerHospitals = L.layerGroup().addTo(map);
+    var layerFlood = L.layerGroup().addTo(map);
+    var layerRoute = L.layerGroup().addTo(map);
+    var layerPickup = L.layerGroup().addTo(map);
+    var layerAmb = L.layerGroup().addTo(map);
+    var lastBoundsKey = '';
+
+    function send(msg) {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+      }
+    }
+
+    map.on('click', function(e) {
+      send({ type: 'mapClick', lat: e.latlng.lat, lng: e.latlng.lng });
+    });
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    window.updateTayyarMap = function(payload) {
+      if (!payload) return;
+      layerHospitals.clearLayers();
+      layerFlood.clearLayers();
+      layerRoute.clearLayers();
+      layerPickup.clearLayers();
+      layerAmb.clearLayers();
+
+      var candSet = {};
+      (payload.candidateIds || []).forEach(function(id) { candSet[id] = true; });
+      var exclSet = {};
+      (payload.excludedHospitalIds || []).forEach(function(id) { exclSet[id] = true; });
+
+      // Monsoon flood zones
+      if (payload.monsoonMode) {
+        FLOOD_ZONES.forEach(function(z) {
+          L.circle([z.lat, z.lng], {
+            radius: z.radiusKm * 1000,
+            color: '#38BDF8',
+            fillColor: '#0EA5E9',
+            fillOpacity: 0.22,
+            weight: 1.5,
+            dashArray: '6 5'
+          }).bindTooltip('Flood Zone: ' + z.name).addTo(layerFlood);
+        });
+      }
+
+      // Ambulance -> Patient dashed sky-blue route
+      var prc = payload.pickupRouteCoords || [];
+      if (prc.length >= 2) {
+        L.polyline(prc, { color: '#38BDF8', weight: 4, opacity: 0.9, dashArray: '8 7' }).addTo(layerRoute);
+      }
+
+      // Patient -> Hospital glowing teal route
+      var rc = payload.routeCoords || [];
+      if (rc.length >= 2) {
+        L.polyline(rc, { color: '#14B8A6', weight: 9, opacity: 0.24 }).addTo(layerRoute);
+        L.polyline(rc, { color: '#2DD4BF', weight: 4.5, opacity: 0.96 }).addTo(layerRoute);
+      }
+
+      // Hospitals
+      (payload.hospitals || []).forEach(function(h) {
+        var isSelected = h.id === payload.selectedHospitalId;
+        var isCand = !!candSet[h.id];
+        var isExcl = !!exclSet[h.id];
+        var fill = isExcl ? '#475569' : h.color;
+
+        var marker = L.circleMarker([h.lat, h.lng], {
+          radius: isSelected ? 12 : (isCand ? 9.5 : 7),
+          color: isSelected ? '#FFFFFF' : (isCand ? '#2DD4BF' : (isExcl ? '#EF4444' : '#090D12')),
+          weight: isSelected ? 3 : (isCand ? 2.5 : 1.5),
+          fillColor: fill,
+          fillOpacity: isExcl ? 0.45 : 0.95
+        });
+
+        var body = h.feedStatus !== 'none'
+          ? '<div style="font-size:11.5px;color:#CBD5E1">' +
+              '<div>ICU free: <b>' + h.icuFree + '</b> &bull; Vent: <b>' + h.ventFree + '</b></div>' +
+              '<div>ER load: <b>' + h.erLoad + '%</b></div>' +
+              '<div>' + escapeHtml(h.specs) + '</div>' +
+            '</div>'
+          : '<div style="font-size:11px;color:#F87171;font-weight:600">No live feed &mdash; call to confirm (' + escapeHtml(h.phone || 'N/A') + ')</div>';
+
+        marker.bindPopup(
+          '<div style="min-width:170px;line-height:1.4">' +
+            '<div style="font-weight:700;font-size:13px;color:#F1F5F9">' + escapeHtml(h.shortName) + '</div>' +
+            '<div style="font-size:11px;color:#94A3B8;margin-bottom:5px">' +
+              escapeHtml(h.area) + ' &bull; ' + escapeHtml(h.type) + ' &bull; ' +
+              '<span style="color:' + fill + ';font-weight:600">' +
+                (h.feedStatus === 'none' ? 'Call to confirm' : ('Readiness ' + h.readiness)) +
+              '</span>' +
+            '</div>' + body +
+          '</div>'
+        );
+
+        if (isSelected) {
+          marker.bindTooltip('<span class="hosp-label">' + escapeHtml(h.shortName) + '</span>', {
+            permanent: true,
+            direction: 'bottom',
+            offset: [0, 8]
+          });
+        }
+
+        marker.on('click', function() {
+          send({ type: 'selectHospital', hospitalId: h.id });
+        });
+        marker.addTo(layerHospitals);
+      });
+
+      // Patient pickup marker
+      var fitPts = [];
+      if (payload.pickup) {
+        fitPts.push([payload.pickup.lat, payload.pickup.lng]);
+        L.circleMarker([payload.pickup.lat, payload.pickup.lng], {
+          radius: 10,
+          color: '#FFFFFF',
+          weight: 3,
+          fillColor: '#EF4444',
+          fillOpacity: 1
+        }).bindTooltip('Patient: ' + escapeHtml(payload.pickup.label), {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -10]
+        }).addTo(layerPickup);
+      }
+
+      // Live Ambulance marker
+      if (payload.ambulance) {
+        fitPts.push([payload.ambulance.lat, payload.ambulance.lng]);
+        var icon = L.divIcon({
+          className: '',
+          html: '<div class="amb-dot">+</div>',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        L.marker([payload.ambulance.lat, payload.ambulance.lng], { icon: icon })
+          .bindTooltip('Amb ' + escapeHtml(payload.ambulance.callsign), {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -14]
+          })
+          .addTo(layerAmb);
+      }
+
+      rc.forEach(function(pt) { fitPts.push(pt); });
+      prc.forEach(function(pt) { fitPts.push(pt); });
+
+      var boundsKey = (payload.pickup ? payload.pickup.lat.toFixed(3) + ',' + payload.pickup.lng.toFixed(3) : '') +
+        '|' + (payload.selectedHospitalId || '') +
+        '|' + (rc.length) + '|' + (prc.length);
+
+      if (boundsKey !== lastBoundsKey && fitPts.length > 0) {
+        lastBoundsKey = boundsKey;
+        if (fitPts.length >= 2) {
+          map.fitBounds(fitPts, { padding: [46, 46], maxZoom: 15, animate: true });
+        } else {
+          map.setView(fitPts[0], 14, { animate: true });
+        }
+      }
+    };
+
+    send({ type: 'ready' });
+  </script>
+</body>
+</html>`;
+
+export function HospitalMap({
+  hospitals = [],
+  pickup = null,
+  ambulance = null,
+  selectedHospitalId = null,
+  candidateIds = [],
+  excludedHospitalIds = [],
+  routeGeoJson = null,
+  pickupRouteGeoJson = null,
+  monsoonMode = false,
+  onMapClick,
+  onSelectHospital,
+  height = 360,
+}: HospitalMapProps) {
+  const webViewRef = useRef<{ injectJavaScript: (script: string) => void } | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+
+  const payload = useMemo<MapPayload>(() => {
+    const serialized: SerializedHospital[] = hospitals.map((entry) => {
+      const { hospital, capacity } = entry;
+      const readiness = computeGeneralReadiness(entry);
+      return {
+        id: hospital.id,
+        shortName: hospital.shortName,
+        area: hospital.area,
+        type: hospital.type,
+        lat: hospital.lat,
+        lng: hospital.lng,
+        feedStatus: hospital.feedStatus,
+        phone: hospital.phone,
+        readiness,
+        color: getReadinessColor(readiness, hospital.feedStatus),
+        icuFree: capacity.icuFree,
+        ventFree: capacity.ventFree,
+        erLoad: capacity.erLoad,
+        specs: `C:${capacity.specialists.cardiologist} N:${capacity.specialists.neurosurgeon} T:${capacity.specialists.trauma} O:${capacity.specialists.obstetric}`,
+      };
+    });
+
+    const routeCoords: [number, number][] = routeGeoJson?.coordinates?.length
+      ? routeGeoJson.coordinates.map(([lng, lat]) => [lat, lng])
+      : [];
+    const pickupRouteCoords: [number, number][] = pickupRouteGeoJson?.coordinates?.length
+      ? pickupRouteGeoJson.coordinates.map(([lng, lat]) => [lat, lng])
+      : [];
+
+    return {
+      hospitals: serialized,
+      pickup,
+      ambulance,
+      selectedHospitalId,
+      candidateIds,
+      excludedHospitalIds,
+      routeCoords,
+      pickupRouteCoords,
+      monsoonMode,
+    };
+  }, [
+    hospitals,
+    pickup,
+    ambulance,
+    selectedHospitalId,
+    candidateIds,
+    excludedHospitalIds,
+    routeGeoJson,
+    pickupRouteGeoJson,
+    monsoonMode,
+  ]);
+
+  const pushPayload = useCallback((data: MapPayload) => {
+    if (!webViewRef.current) return;
+    webViewRef.current.injectJavaScript(
+      `window.updateTayyarMap && window.updateTayyarMap(${JSON.stringify(data)}); true;`
+    );
+  }, []);
+
+  useEffect(() => {
+    if (mapReady) pushPayload(payload);
+  }, [mapReady, payload, pushPayload]);
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg.type === 'ready') {
+        setMapReady(true);
+        pushPayload(payload);
+      } else if (msg.type === 'mapClick' && typeof msg.lat === 'number' && typeof msg.lng === 'number') {
+        onMapClick?.(msg.lat, msg.lng);
+      } else if (msg.type === 'selectHospital' && typeof msg.hospitalId === 'string') {
+        onSelectHospital?.(msg.hospitalId);
+      }
+    } catch {
+      // Ignore malformed messages
+    }
+  };
+
+  return (
+    <View
+      style={[
+        styles.wrapper,
+        { height: typeof height === 'number' ? height : 360 },
+      ]}
+    >
+      <TypedWebView
+        ref={webViewRef}
+        originWhitelist={['*']}
+        source={{ html: LEAFLET_HTML }}
+        onMessage={handleMessage}
+        javaScriptEnabled
+        domStorageEnabled
+        nestedScrollEnabled
+        mixedContentMode="compatibility"
+        style={styles.webview}
+      />
+      {!mapReady ? (
+        <View style={styles.loader}>
+          <ActivityIndicator size="small" color={colors.teal} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    width: '100%',
+    minHeight: 280,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorder,
+    overflow: 'hidden',
+    backgroundColor: '#0B0F14',
+    position: 'relative',
+  },
+  webview: {
+    flex: 1,
+    backgroundColor: '#0B0F14',
+  },
+  loader: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(11, 15, 20, 0.72)',
+  },
+});

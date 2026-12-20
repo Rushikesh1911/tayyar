@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+web-build/
+.env
+.env.local
+service-account*.json
+*firebase-adminsdk*.json
+*.log
+.DS_Store
+.firebase/
+firebase-debug.log

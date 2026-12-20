@@ -1,0 +1,51 @@
+{
+  "name": "tayyar",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "dev": "expo start --web",
+    "web": "expo start --web",
+    "build": "expo export -p web",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "seed": "tsx scripts/seed.ts",
+    "deploy": "npm run build && firebase deploy --only hosting,firestore:rules,firestore:indexes"
+  },
+  "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "^58.1.4",
+    "expo-audio": "~58.0.12",
+    "expo-constants": "~58.0.16",
+    "expo-font": "~58.0.12",
+    "expo-linking": "~58.0.17",
+    "expo-location": "~58.0.24",
+    "expo-router": "~58.1.1",
+    "expo-status-bar": "~58.0.6",
+    "firebase": "^11.10.0",
+    "leaflet": "^1.9.4",
+    "lucide-react-native": "^0.542.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-leaflet": "^5.0.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "~0.21.0",
+    "react-native-webview": "14.0.1",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.20",
+    "@types/react": "~19.1.10",
+    "dotenv": "^16.6.1",
+    "firebase-admin": "^13.5.0",
+    "tsx": "^4.20.5",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

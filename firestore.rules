@@ -1,0 +1,133 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && userDoc().data.role == role;
+    }
+
+    function isAnyRole(roles) {
+      return isSignedIn() && userDoc().data.role in roles;
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    function isDispatcherOrAdmin() {
+      return isAnyRole(['dispatcher', 'admin']);
+    }
+
+    function isStaff() {
+      return isAnyRole(['dispatcher', 'crew', 'hospital', 'admin']);
+    }
+
+    function isFamily() {
+      return hasRole('family');
+    }
+
+    // Users collection:
+    // - Self-read always allowed
+    // - Family mobile users may self-create ONLY with role == 'family' (no privilege escalation)
+    // - Admin / Dispatcher may read staff list
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin() || hasRole('dispatcher'));
+      allow list: if isAdmin() || hasRole('dispatcher');
+      allow create: if isAdmin()
+        || (isSignedIn() && request.auth.uid == uid && request.resource.data.role == 'family');
+      allow update: if isAdmin()
+        || (isSignedIn() && request.auth.uid == uid && resource.data.role == 'family' && request.resource.data.role == 'family');
+      allow delete: if isAdmin();
+    }
+
+    // Global settings (monsoon, peakHour, simulatorMeta)
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isDispatcherOrAdmin();
+    }
+
+    // Ambulances fleet: readable by signed-in users (family sees assigned ambulance live GPS)
+    match /ambulances/{ambId} {
+      allow read: if isSignedIn();
+      allow update: if isDispatcherOrAdmin() || hasRole('crew');
+      allow create, delete: if isAdmin();
+    }
+
+    // Hospitals directory & live capacity: readable by signed-in users (family sees live beds!)
+    match /hospitals/{hospitalId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+
+      match /capacity/{capId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin()
+          || (hasRole('hospital') && userDoc().data.hospitalId == hospitalId);
+      }
+    }
+
+    // Incidents:
+    // - Staff (dispatcher/crew/hospital/admin) can read all
+    // - Family can read ONLY their own incident (patientUid == auth.uid)
+    // - Family can create ONLY a new 'requested' incident owned by themselves
+    match /incidents/{incidentId} {
+      allow read: if isStaff()
+        || (isFamily() && resource.data.patientUid == request.auth.uid);
+      allow create: if isDispatcherOrAdmin()
+        || (isFamily()
+            && request.resource.data.patientUid == request.auth.uid
+            && request.resource.data.status == 'requested');
+      allow update: if isDispatcherOrAdmin()
+        || (hasRole('crew') && (
+              resource.data.crewId == userDoc().data.ambulanceId
+              || resource.data.crewId == request.auth.uid
+            ))
+        || (hasRole('hospital') && resource.data.assignedHospitalId == userDoc().data.hospitalId);
+      allow delete: if isAdmin();
+
+      // Audit events timeline: append-only
+      match /events/{eventId} {
+        allow read: if isStaff()
+          || (isFamily() && get(/databases/$(database)/documents/incidents/$(incidentId)).data.patientUid == request.auth.uid);
+        allow create: if isStaff()
+          || (isFamily() && get(/databases/$(database)/documents/incidents/$(incidentId)).data.patientUid == request.auth.uid);
+        allow update, delete: if false;
+      }
+    }
+
+    // Pre-alerts (NO patient PII stored here):
+    match /alerts/{alertId} {
+      allow read: if isDispatcherOrAdmin()
+        || hasRole('crew')
+        || (hasRole('hospital') && resource.data.hospitalId == userDoc().data.hospitalId);
+      allow create: if isStaff();
+      allow update: if isDispatcherOrAdmin()
+        || hasRole('crew')
+        || (hasRole('hospital') && resource.data.hospitalId == userDoc().data.hospitalId);
+      allow delete: if isAdmin();
+    }
+
+    // Minimal public family tracking projection keyed by unguessable trackToken.
+    // Contains ONLY: status, destinationHospitalName, etaSeconds, updatedAt.
+    match /publicTracking/{trackToken} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'status',
+          'destinationHospitalName',
+          'etaSeconds',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+  }
+}
