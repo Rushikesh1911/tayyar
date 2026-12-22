@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { DOMBIVLI_CENTER, MUMBAI_FLOOD_ZONES } from '@/constants/mumbai';
 import { colors, getReadinessColor, radii } from '@/constants/theme';
@@ -315,6 +315,8 @@ export function HospitalMap({
 }: HospitalMapProps) {
   const webViewRef = useRef<{ injectJavaScript: (script: string) => void } | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [mapKey, setMapKey] = useState(0);
 
   const payload = useMemo<MapPayload>(() => {
     const serialized: SerializedHospital[] = hospitals.map((entry) => {
@@ -403,17 +405,34 @@ export function HospitalMap({
       ]}
     >
       <TypedWebView
+        key={mapKey}
         ref={webViewRef}
         originWhitelist={['*']}
         source={{ html: LEAFLET_HTML }}
         onMessage={handleMessage}
+        onError={() => setLoadError(true)}
         javaScriptEnabled
         domStorageEnabled
         nestedScrollEnabled
         mixedContentMode="compatibility"
         style={styles.webview}
       />
-      {!mapReady ? (
+      {loadError ? (
+        <View style={styles.loader}>
+          <Text style={styles.errorTitle}>Map unavailable offline</Text>
+          <Text style={styles.errorSub}>Check connection to load map tiles.</Text>
+          <Pressable
+            onPress={() => {
+              setLoadError(false);
+              setMapReady(false);
+              setMapKey((k) => k + 1);
+            }}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryText}>Retry Map</Text>
+          </Pressable>
+        </View>
+      ) : !mapReady ? (
         <View style={styles.loader}>
           <ActivityIndicator size="small" color={colors.teal} />
         </View>
@@ -445,6 +464,32 @@ const styles = StyleSheet.create({
     left: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(11, 15, 20, 0.72)',
+    backgroundColor: 'rgba(11, 15, 20, 0.86)',
+    gap: 6,
+    paddingHorizontal: 20,
+  },
+  errorTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  errorSub: {
+    color: colors.textMuted,
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.teal,
+    backgroundColor: 'rgba(20, 184, 166, 0.14)',
+  },
+  retryText: {
+    color: colors.teal,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

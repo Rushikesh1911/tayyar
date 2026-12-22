@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react-native';
 import { HospitalMap } from '@/components/HospitalMap';
 import { AGE_BANDS, CONDITION_LIST } from '@/constants/conditions';
-import { DOMBIVLI_CENTER } from '@/constants/mumbai';
+import { DOMBIVLI_CENTER, MUMBAI_PICKUP_PRESETS } from '@/constants/mumbai';
 import { colors, fonts, radii } from '@/constants/theme';
 import { formatEta } from '@/lib/format';
 import { requestCurrentLocation } from '@/lib/location';
@@ -29,6 +30,9 @@ import { AgeBand, Condition, PickupLocation, Severity } from '@/types';
 
 export default function FamilyBookScreen() {
   const router = useRouter();
+  const { height: screenH } = useWindowDimensions();
+  const mapHeight = Math.min(310, Math.max(200, Math.round(screenH * 0.34)));
+
   const hospitals = useAppStore((s) => s.hospitals);
   const capacities = useAppStore((s) => s.capacities);
   const ambulances = useAppStore((s) => s.ambulances);
@@ -44,6 +48,8 @@ export default function FamilyBookScreen() {
     lng: DOMBIVLI_CENTER.lng,
     label: 'Dombivli Station East',
   });
+  const [gpsGranted, setGpsGranted] = useState<boolean | null>(null);
+  const [showPresets, setShowPresets] = useState(false);
   const [locLoading, setLocLoading] = useState(false);
   const [booking, setBooking] = useState(false);
 
@@ -52,7 +58,6 @@ export default function FamilyBookScreen() {
     [incidents]
   );
 
-  // Seamless Rapido-style redirect: if an active booking exists, show the live tracking sheet
   useEffect(() => {
     if (activeIncident) {
       router.replace('/family/track' as never);
@@ -84,6 +89,7 @@ export default function FamilyBookScreen() {
     setLocLoading(true);
     try {
       const fix = await requestCurrentLocation();
+      setGpsGranted(fix.granted);
       setPickup({ lat: fix.lat, lng: fix.lng, label: fix.label });
     } finally {
       setLocLoading(false);
@@ -94,24 +100,30 @@ export default function FamilyBookScreen() {
     detectLocation();
   }, []);
 
-  const topHospital = useMemo(() => {
-    if (hospitalsWithCap.length === 0) return null;
-    return (
-      matchHospitals({
-        condition,
-        pickup,
-        hospitals: hospitalsWithCap,
-        timeOfDayMode: settings.timeOfDayMode,
-        monsoonMode: settings.monsoonMode,
-        topN: 1,
-      })[0] || null
-    );
+  const topCandidates = useMemo(() => {
+    if (hospitalsWithCap.length === 0) return [];
+    return matchHospitals({
+      condition,
+      pickup,
+      hospitals: hospitalsWithCap,
+      timeOfDayMode: settings.timeOfDayMode,
+      monsoonMode: settings.monsoonMode,
+      topN: 3,
+    });
   }, [condition, pickup, hospitalsWithCap, settings.timeOfDayMode, settings.monsoonMode]);
+
+  const topHospital = topCandidates[0] || null;
 
   const handleBook = async () => {
     setBooking(true);
     try {
-      await requestEmergencyFromFamily({ condition, severity, ageBand, pickup });
+      await requestEmergencyFromFamily({
+        condition,
+        severity,
+        ageBand,
+        pickup,
+        precomputedCandidates: topCandidates,
+      });
       router.replace('/family/track' as never);
     } catch (err) {
       addToast({
@@ -126,7 +138,6 @@ export default function FamilyBookScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Clean top live map */}
       <View style={styles.mapArea}>
         <HospitalMap
           hospitals={hospitalsWithCap}
@@ -147,10 +158,9 @@ export default function FamilyBookScreen() {
           onMapClick={(lat, lng) =>
             setPickup({ lat, lng, label: `Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` })
           }
-          height={290}
+          height={mapHeight}
         />
 
-        {/* Minimal floating availability pill */}
         <View style={styles.floatPill}>
           <View style={[styles.liveDot, { backgroundColor: freeCount > 0 ? colors.emerald : colors.amber }]} />
           <Text style={styles.floatPillText}>
@@ -161,18 +171,20 @@ export default function FamilyBookScreen() {
         </View>
       </View>
 
-      {/* Clean Rapido-style bottom sheet */}
       <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.handle} />
 
-        {/* Pickup Row */}
-        <View style={styles.pickupRow}>
+        {/* Pickup Row + GPS Retry + Preset toggle */}
+        <Pressable onPress={() => setShowPresets((v) => !v)} style={styles.pickupRow}>
           <View style={styles.pickupPinDot} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.kicker}>PICKUP LOCATION</Text>
+            <Text style={styles.kicker}>PICKUP (TAP TO PICK AREA OR MAP)</Text>
             <Text style={styles.pickupValue} numberOfLines={1}>
               {pickup.label}
             </Text>
+            {gpsGranted === false ? (
+              <Text style={styles.gpsWarn}>GPS off — tap icon to retry or choose area</Text>
+            ) : null}
           </View>
           <Pressable onPress={detectLocation} style={styles.gpsBtn} hitSlop={8}>
             {locLoading ? (
@@ -181,7 +193,26 @@ export default function FamilyBookScreen() {
               <Crosshair size={16} color={colors.tealLight} />
             )}
           </Pressable>
-        </View>
+        </Pressable>
+
+        {showPresets ? (
+          <View style={styles.presetWrap}>
+            {MUMBAI_PICKUP_PRESETS.map((p) => (
+              <Pressable
+                key={p.label}
+                onPress={() => {
+                  setPickup(p);
+                  setShowPresets(false);
+                }}
+                style={[styles.presetChip, pickup.label === p.label && styles.presetChipActive]}
+              >
+                <Text style={[styles.presetText, pickup.label === p.label && { color: colors.tealLight }]}>
+                  {p.label.split(' (')[0]}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
         {/* Condition selector */}
         <View style={styles.section}>
@@ -204,52 +235,51 @@ export default function FamilyBookScreen() {
           </View>
         </View>
 
-        {/* Severity + Age compact row */}
-        <View style={styles.splitRow}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.kicker}>SEVERITY</Text>
-            <View style={styles.segRow}>
-              {([1, 2, 3] as Severity[]).map((s) => {
-                const active = severity === s;
-                return (
-                  <Pressable
-                    key={s}
-                    onPress={() => setSeverity(s)}
+        {/* Severity */}
+        <View style={styles.section}>
+          <Text style={styles.kicker}>SEVERITY</Text>
+          <View style={styles.segRow}>
+            {([1, 2, 3] as Severity[]).map((s) => {
+              const active = severity === s;
+              return (
+                <Pressable
+                  key={s}
+                  onPress={() => setSeverity(s)}
+                  style={[
+                    styles.segBtn,
+                    active && (s === 3 ? styles.segCrit : styles.segActive),
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.segBtn,
-                      active && (s === 3 ? styles.segCrit : styles.segActive),
+                      styles.segText,
+                      active && (s === 3 ? { color: colors.redLight } : { color: colors.text }),
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.segText,
-                        active && (s === 3 ? { color: colors.redLight } : { color: colors.text }),
-                      ]}
-                    >
-                      {s === 1 ? 'Mod' : s === 2 ? 'High' : 'Crit'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                    {s === 1 ? 'Moderate' : s === 2 ? 'High' : 'Critical'}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
+        </View>
 
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.kicker}>AGE</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
-              {AGE_BANDS.map((band) => {
-                const active = ageBand === band;
-                return (
-                  <Pressable
-                    key={band}
-                    onPress={() => setAgeBand(band)}
-                    style={[styles.ageChip, active && styles.ageChipActive]}
-                  >
-                    <Text style={[styles.ageText, active && { color: colors.text }]}>{band}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+        {/* Visible 2x3 Age Band Grid (no hidden off-screen scroll) */}
+        <View style={styles.section}>
+          <Text style={styles.kicker}>AGE BAND</Text>
+          <View style={styles.ageGrid}>
+            {AGE_BANDS.map((band) => {
+              const active = ageBand === band;
+              return (
+                <Pressable
+                  key={band}
+                  onPress={() => setAgeBand(band)}
+                  style={[styles.ageChip, active && styles.ageChipActive]}
+                >
+                  <Text style={[styles.ageText, active && { color: colors.tealLight }]}>{band}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
@@ -265,7 +295,9 @@ export default function FamilyBookScreen() {
               </Text>
               <Text style={styles.destMeta}>
                 {topHospital.feedStatus === 'none'
-                  ? 'Unverified feed — dispatcher confirms'
+                  ? 'Call to confirm'
+                  : topHospital.icuFree <= 0
+                  ? 'ICU FULL'
                   : `ICU ${topHospital.icuFree} free • ER ${topHospital.erLoad}%`}{' '}
                 • {topHospital.distanceKm} km
               </Text>
@@ -274,7 +306,6 @@ export default function FamilyBookScreen() {
           </View>
         ) : null}
 
-        {/* Book CTA */}
         <Pressable
           onPress={handleBook}
           disabled={booking}
@@ -297,9 +328,7 @@ export default function FamilyBookScreen() {
 
         <View style={styles.hintRow}>
           <MapPin size={12} color={colors.textMuted} />
-          <Text style={styles.hintText}>
-            Tap map to adjust pickup • Real-time 108 dispatch confirmation
-          </Text>
+          <Text style={styles.hintText}>Instant live dispatch request to 108 Control Room</Text>
         </View>
       </ScrollView>
     </View>
@@ -334,19 +363,13 @@ const styles = StyleSheet.create({
     borderTopColor: colors.surfaceBorder,
     marginTop: -6,
   },
-  sheetContent: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 24,
-    gap: 14,
-  },
+  sheetContent: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24, gap: 12 },
   handle: {
     alignSelf: 'center',
     width: 36,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.surfaceBorderStrong,
-    marginBottom: 2,
   },
   pickupRow: {
     flexDirection: 'row',
@@ -367,18 +390,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'rgba(220,38,38,0.35)',
   },
-  kicker: {
-    fontFamily: fonts.semibold,
-    fontSize: 10,
-    color: colors.textMuted,
-    letterSpacing: 0.7,
-  },
-  pickupValue: {
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-    color: colors.text,
-    marginTop: 1,
-  },
+  kicker: { fontFamily: fonts.semibold, fontSize: 10, color: colors.textMuted, letterSpacing: 0.7 },
+  pickupValue: { fontFamily: fonts.semibold, fontSize: 13.5, color: colors.text, marginTop: 1 },
+  gpsWarn: { fontFamily: fonts.medium, fontSize: 10.5, color: colors.amberLight, marginTop: 2 },
   gpsBtn: {
     width: 34,
     height: 34,
@@ -389,8 +403,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  presetWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  presetChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: radii.xs,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorder,
+  },
+  presetChipActive: { borderColor: colors.teal, backgroundColor: colors.tealBg },
+  presetText: { fontFamily: fonts.medium, fontSize: 11, color: colors.textSecondary },
   section: { gap: 6 },
-  condRow: { flexDirection: 'row', gap: 7 },
+  condRow: { flexDirection: 'row', gap: 6 },
   condChip: {
     flex: 1,
     alignItems: 'center',
@@ -400,14 +425,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.surfaceBorder,
   },
-  condChipActive: {
-    backgroundColor: colors.tealBg,
-    borderColor: colors.teal,
-  },
+  condChipActive: { backgroundColor: colors.tealBg, borderColor: colors.teal },
   condText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.textSecondary },
   condTextActive: { color: colors.tealLight },
-  splitRow: { flexDirection: 'row', gap: 12 },
-  segRow: { flexDirection: 'row', gap: 5 },
+  segRow: { flexDirection: 'row', gap: 6 },
   segBtn: {
     flex: 1,
     alignItems: 'center',
@@ -419,17 +440,20 @@ const styles = StyleSheet.create({
   },
   segActive: { borderColor: colors.teal, backgroundColor: colors.tealBg },
   segCrit: { borderColor: colors.red, backgroundColor: colors.redBg },
-  segText: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.textSecondary },
+  segText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.textSecondary },
+  ageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   ageChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 8,
+    width: '31.8%',
+    flexGrow: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
     borderRadius: radii.sm,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.surfaceBorder,
   },
   ageChipActive: { borderColor: colors.teal, backgroundColor: colors.tealBg },
-  ageText: { fontFamily: fonts.medium, fontSize: 11.5, color: colors.textSecondary },
+  ageText: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.textSecondary },
   destPreview: {
     flexDirection: 'row',
     alignItems: 'center',

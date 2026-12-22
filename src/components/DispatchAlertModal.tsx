@@ -110,7 +110,7 @@ export function DispatchAlertModal() {
   const router = useRouter();
   const incidents = useAppStore((s) => s.incidents);
   const ambulances = useAppStore((s) => s.ambulances);
-  const dataLoading = useAppStore((s) => s.dataLoading);
+  const incidentsLoaded = useAppStore((s) => s.incidentsLoaded);
 
   const player = useAudioPlayer(ALERT_SOUND);
   const prevStatusRef = useRef<Record<string, IncidentStatus>>({});
@@ -134,10 +134,10 @@ export function DispatchAlertModal() {
   };
 
   useEffect(() => {
-    // Wait until initial Firestore snapshot resolves so a brand-new user's very first booking
-    // is NOT swallowed as the baseline load!
+    // Wait until the incidents snapshot itself resolves (never hospitals!) so existing
+    // incidents never trigger a false popup & fresh bookings always trigger.
     if (!initializedRef.current) {
-      if (dataLoading) return;
+      if (!incidentsLoaded) return;
       const init: Record<string, IncidentStatus> = {};
       incidents.forEach((i) => {
         init[i.id] = i.status;
@@ -158,7 +158,7 @@ export function DispatchAlertModal() {
         break;
       }
     }
-  }, [incidents, dataLoading]);
+  }, [incidents, incidentsLoaded]);
 
   if (!alert) return null;
 

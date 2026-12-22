@@ -47,6 +47,7 @@ interface AppState {
   publicTracking: Record<string, PublicTrackingDoc>;
   settings: GlobalSettings;
   dataLoading: boolean;
+  incidentsLoaded: boolean;
 
   // Connectivity & offline resilience
   isOnline: boolean;
@@ -79,6 +80,7 @@ interface AppState {
   setSettings: (settings: GlobalSettings) => void;
   setPublicTrackingDoc: (token: string, doc: PublicTrackingDoc) => void;
   setDataLoading: (loading: boolean) => void;
+  setIncidentsLoaded: (loaded: boolean) => void;
 
   setOnline: (online: boolean) => void;
   touchSynced: () => void;
@@ -120,6 +122,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   publicTracking: {},
   settings: defaultSettings,
   dataLoading: false,
+  incidentsLoaded: false,
 
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   lastSyncedAt: Date.now(),
@@ -148,6 +151,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       publicTracking: bundle.publicTracking,
       settings: bundle.settings,
       dataLoading: false,
+      incidentsLoaded: true,
       lastSyncedAt: Date.now(),
     });
   },
@@ -202,6 +206,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       publicTracking: { ...state.publicTracking, [token]: doc },
     })),
   setDataLoading: (dataLoading) => set({ dataLoading }),
+  setIncidentsLoaded: (incidentsLoaded) => set({ incidentsLoaded }),
 
   setOnline: (isOnline) => set({ isOnline }),
   touchSynced: () => set({ lastSyncedAt: Date.now() }),

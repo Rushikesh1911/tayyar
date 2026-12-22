@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -16,6 +17,8 @@ import { normalizeIndianPhone } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { UserProfile, UserRole } from '@/types';
 
+const CREW_UNIT_KEY = 'tayyar_selected_crew_unit_v1';
+
 export function getHomeRouteForRole(role: UserRole): string {
   switch (role) {
     case 'family':
@@ -23,7 +26,7 @@ export function getHomeRouteForRole(role: UserRole): string {
     case 'crew':
       return '/crew';
     default:
-      return '/crew';
+      return '/login';
   }
 }
 
@@ -44,11 +47,10 @@ async function loadOrCreateUserProfile(
       email: data.email || fallback.email,
       role: (data.role || fallback.role || 'family') as UserRole,
       hospitalId: data.hospitalId,
-      ambulanceId: data.ambulanceId,
+      ambulanceId: fallback.ambulanceId || data.ambulanceId,
     };
   }
 
-  // Self-register family profile ONLY (enforced by firestore.rules)
   if (fallback.role === 'family') {
     const profile: UserProfile = {
       uid,
@@ -84,6 +86,8 @@ export function subscribeToAuthState(): () => void {
     if (!fbUser) {
       if (!current.demoMode) {
         current.setUser(null);
+        current.setIncidentsLoaded(false);
+        current.setIncidents([]);
       }
       current.setAuthReady(true);
       return;
@@ -95,12 +99,30 @@ export function subscribeToAuthState(): () => void {
       const phone = isFamilyEmail
         ? email.replace('family-', '').replace('@tayyar.mobile', '')
         : DEMO_CREW_PHONE;
+      const savedUnit = !isFamilyEmail
+        ? (await AsyncStorage.getItem(CREW_UNIT_KEY)) || 'amb-108-a1'
+        : undefined;
+
       const profile = await loadOrCreateUserProfile(fbUser.uid, {
         email,
         phone,
         role: isFamilyEmail ? 'family' : 'crew',
-        name: isFamilyEmail ? `Family (+91 ${phone})` : 'Rohan Deshmukh',
+        name: isFamilyEmail ? `Family (+91 ${phone})` : 'Ambulance Crew',
+        ambulanceId: savedUnit,
       });
+
+      // Explicitly reject web-only roles on Mobile app
+      if (profile.role !== 'family' && profile.role !== 'crew') {
+        await firebaseSignOut(auth!);
+        current.addToast({
+          type: 'warning',
+          title: 'Use Tayyar Web Control Room',
+          detail: 'Dispatcher, Hospital & Admin roles sign in on the web portal.',
+        });
+        current.setUser(null);
+        return;
+      }
+
       current.setDemoMode(false);
       current.setUser(profile);
     } catch (err) {
@@ -116,18 +138,11 @@ export function subscribeToAuthState(): () => void {
   });
 }
 
-/**
- * Mobile Number + Demo OTP (1234) sign-in for Patient/Family and Ambulance Crew.
- * Uses real Firebase Auth under the hood (zero SMS cost, Spark plan) so every
- * booking, live ambulance GPS update, and status change syncs in real time with
- * Dispatcher Web & Hospital Web on project tayyar-79d5b.
- *
- * NOTE: OTP "1234" is a hackathon demo bypass — use real Firebase Phone Auth in production.
- */
 export async function signInWithPhoneOtp(params: {
   phone: string;
   otp: string;
   role: 'family' | 'crew';
+  ambulanceId?: string;
   name?: string;
 }): Promise<UserProfile> {
   const digits = normalizeIndianPhone(params.phone);
@@ -140,13 +155,15 @@ export async function signInWithPhoneOtp(params: {
 
   const store = useAppStore.getState();
   store.setAuthLoading(true);
+  store.setIncidentsLoaded(false);
   try {
     if (!isFirebaseConfigured || !auth) {
       throw new Error('Firebase config missing in .env.');
     }
 
     if (params.role === 'crew') {
-      // Authenticate against the seeded Crew account (real Firestore role: 'crew')
+      const selectedAmb = params.ambulanceId || 'amb-108-a1';
+      await AsyncStorage.setItem(CREW_UNIT_KEY, selectedAmb);
       const crewAcc = DEMO_ACCOUNTS.find((a) => a.role === 'crew')!;
       const cred = await signInWithEmailAndPassword(auth, crewAcc.email, DEMO_PASSWORD);
       const profile = await loadOrCreateUserProfile(cred.user.uid, {
@@ -154,14 +171,18 @@ export async function signInWithPhoneOtp(params: {
         phone: digits,
         name: crewAcc.name,
         role: 'crew',
-        ambulanceId: crewAcc.ambulanceId,
+        ambulanceId: selectedAmb,
       });
+      const finalProfile: UserProfile = {
+        ...profile,
+        phone: digits,
+        ambulanceId: selectedAmb,
+      };
       store.setDemoMode(false);
-      store.setUser({ ...profile, phone: digits });
-      return { ...profile, phone: digits };
+      store.setUser(finalProfile);
+      return finalProfile;
     }
 
-    // Patient / Family: map mobile number cleanly to a real persistent Firebase Auth UID
     const mappedEmail = `family-${digits}@tayyar.mobile`;
     const mappedSecret = `TayyarFam!${digits}`;
     let fbUser;
@@ -190,6 +211,8 @@ export async function signInWithPhoneOtp(params: {
 
 export async function signOutUser(): Promise<void> {
   const store = useAppStore.getState();
+  store.setIncidentsLoaded(false);
+  store.setIncidents([]);
   if (store.demoMode) {
     store.setDemoMode(false);
     store.setUser(null);

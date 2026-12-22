@@ -133,6 +133,7 @@ export function startRealtimeSubscriptions(user: UserProfile): () => void {
         );
         list.sort((a, b) => b.createdAt - a.createdAt);
         useAppStore.getState().setIncidents(list);
+        useAppStore.getState().setIncidentsLoaded(true);
         markSynced();
       },
       handleError('Incidents')

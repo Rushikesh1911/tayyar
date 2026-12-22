@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildReasonLine,
   computeDataConfidence,
   computeReadinessScore,
   matchHospitals,
@@ -120,6 +121,24 @@ describe('computeReadinessScore', () => {
     expect(computeReadinessScore('stroke', high, 'live')).toBeGreaterThan(
       computeReadinessScore('stroke', low, 'live')
     );
+  });
+
+  it('caps readiness at 22 when ICU beds are full and prints ICU FULL in reason', () => {
+    const fullIcu = makeCapacity({
+      icuFree: 0,
+      erLoad: 15,
+      specialists: { cardiologist: 4, neurosurgeon: 4, trauma: 4, obstetric: 4 },
+    });
+    expect(computeReadinessScore('cardiac', fullIcu, 'live')).toBeLessThanOrEqual(22);
+    const reason = buildReasonLine({
+      condition: 'cardiac',
+      feedStatus: 'live',
+      specialistCount: 4,
+      icuFree: 0,
+      etaSeconds: 300,
+      monsoonPenaltyApplied: false,
+    });
+    expect(reason).toContain('ICU FULL');
   });
 });
 

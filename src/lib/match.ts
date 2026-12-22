@@ -116,6 +116,11 @@ export function computeReadinessScore(
     score += w.vent * ventScore;
   }
 
+  // Strongly penalize full-ICU hospitals for critical non-trauma cases (cardiac/stroke/obstetric)
+  if (capacity.icuFree <= 0) {
+    score = Math.min(score, 22);
+  }
+
   return Math.round(Math.max(0, Math.min(100, score)));
 }
 
@@ -187,7 +192,8 @@ export function buildReasonLine(params: {
       ? `${params.specialistCount} ${label}${params.specialistCount > 1 && !label.endsWith('Team') ? 's' : ''} on duty`
       : `No ${label.toLowerCase()}`;
 
-  return `${specText}, ICU ${params.icuFree} free, ${etaMins} min${monsoonNote}`;
+  const icuNote = params.icuFree <= 0 ? 'ICU FULL' : `ICU ${params.icuFree} free`;
+  return `${specText}, ${icuNote}, ${etaMins} min${monsoonNote}`;
 }
 
 /**

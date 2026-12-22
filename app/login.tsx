@@ -13,7 +13,12 @@ import {
 import { useRouter } from 'expo-router';
 import { Ambulance, ArrowRight, HeartPulse, Phone, ShieldCheck } from 'lucide-react-native';
 import { BrandLogo } from '@/components/BrandLogo';
-import { DEMO_CREW_PHONE, DEMO_FAMILY_PHONE, DEMO_OTP_CODE } from '@/constants/mumbai';
+import {
+  DEMO_CREW_PHONE,
+  DEMO_FAMILY_PHONE,
+  DEMO_OTP_CODE,
+  INITIAL_AMBULANCES,
+} from '@/constants/mumbai';
 import { colors, fonts, radii } from '@/constants/theme';
 import { getHomeRouteForRole, signInWithPhoneOtp } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
@@ -25,6 +30,7 @@ export default function LoginScreen() {
   const addToast = useAppStore((s) => s.addToast);
 
   const [role, setRole] = useState<MobileRole>('family');
+  const [crewUnit, setCrewUnit] = useState<string>('amb-108-a1');
   const [phone, setPhone] = useState(DEMO_FAMILY_PHONE);
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
@@ -47,11 +53,11 @@ export default function LoginScreen() {
       return;
     }
     setOtpSent(true);
-    setOtp(DEMO_OTP_CODE);
+    setOtp('');
     addToast({
       type: 'info',
-      title: `Demo OTP sent: ${DEMO_OTP_CODE}`,
-      detail: 'Hackathon demo bypass — no SMS charge.',
+      title: `Demo OTP: ${DEMO_OTP_CODE}`,
+      detail: 'Enter 1234 to verify (hackathon bypass).',
     });
   };
 
@@ -59,10 +65,15 @@ export default function LoginScreen() {
     setError(null);
     setLoading(true);
     try {
-      const profile = await signInWithPhoneOtp({ phone, otp, role });
+      const profile = await signInWithPhoneOtp({
+        phone,
+        otp,
+        role,
+        ambulanceId: role === 'crew' ? crewUnit : undefined,
+      });
       addToast({
         type: 'success',
-        title: role === 'family' ? 'Ready to book ambulance' : 'Crew shift active',
+        title: role === 'family' ? 'Ready to book' : `Signed in • ${crewUnit.toUpperCase()}`,
         detail: profile.name,
       });
       router.replace(getHomeRouteForRole(profile.role) as never);
@@ -80,48 +91,59 @@ export default function LoginScreen() {
       style={styles.root}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
           <BrandLogo showTagline />
           <Text style={styles.subtitle}>
-            Dombivli & Kalyan live emergency routing — synced in real time with Dispatcher & Hospital Web.
+            Live emergency routing for Dombivli, Kalyan & Mumbai — synced in real time with the Web Control Room.
           </Text>
 
-          {/* Role selector (Mobile only: Patient/Family & Ambulance Crew) */}
           <View style={styles.roleRow}>
             <Pressable
               onPress={() => handleSelectRole('family')}
               style={[styles.roleCard, role === 'family' && styles.roleCardFamily]}
             >
-              <HeartPulse
-                size={22}
-                color={role === 'family' ? colors.redLight : colors.textMuted}
-              />
+              <HeartPulse size={21} color={role === 'family' ? colors.redLight : colors.textMuted} />
               <Text style={[styles.roleTitle, role === 'family' && { color: colors.text }]}>
                 Patient / Family
               </Text>
-              <Text style={styles.roleDesc}>Book & track ambulance live</Text>
+              <Text style={styles.roleDesc}>Book & track live</Text>
             </Pressable>
 
             <Pressable
               onPress={() => handleSelectRole('crew')}
               style={[styles.roleCard, role === 'crew' && styles.roleCardCrew]}
             >
-              <Ambulance
-                size={22}
-                color={role === 'crew' ? colors.tealLight : colors.textMuted}
-              />
+              <Ambulance size={21} color={role === 'crew' ? colors.tealLight : colors.textMuted} />
               <Text style={[styles.roleTitle, role === 'crew' && { color: colors.text }]}>
                 Ambulance Crew
               </Text>
-              <Text style={styles.roleDesc}>Unit MH-05-EM-1081</Text>
+              <Text style={styles.roleDesc}>Accept & navigate</Text>
             </Pressable>
           </View>
 
-          {/* Mobile number input */}
+          {role === 'crew' ? (
+            <View style={styles.field}>
+              <Text style={styles.label}>SELECT UNIT</Text>
+              <View style={styles.unitRow}>
+                {INITIAL_AMBULANCES.map((a) => {
+                  const active = crewUnit === a.id;
+                  return (
+                    <Pressable
+                      key={a.id}
+                      onPress={() => setCrewUnit(a.id)}
+                      style={[styles.unitChip, active && styles.unitChipActive]}
+                    >
+                      <Text style={[styles.unitText, active && { color: colors.tealLight }]}>
+                        {a.callsign.slice(-4)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.field}>
             <Text style={styles.label}>MOBILE NUMBER</Text>
             <View style={styles.inputWrap}>
@@ -143,7 +165,7 @@ export default function LoginScreen() {
           {otpSent ? (
             <View style={styles.field}>
               <View style={styles.otpHead}>
-                <Text style={styles.label}>ENTER OTP (DEMO BYPASS: {DEMO_OTP_CODE})</Text>
+                <Text style={styles.label}>ENTER OTP (DEMO: {DEMO_OTP_CODE})</Text>
                 <Pressable onPress={() => { setOtpSent(false); setOtp(''); }}>
                   <Text style={styles.changeText}>Change number</Text>
                 </Pressable>
@@ -154,9 +176,10 @@ export default function LoginScreen() {
                   onChangeText={setOtp}
                   keyboardType="number-pad"
                   maxLength={4}
-                  placeholder="1234"
+                  placeholder="• • • •"
                   placeholderTextColor={colors.textMuted}
                   style={[styles.input, styles.otpInput]}
+                  autoFocus
                   onSubmitEditing={handleVerify}
                 />
               </View>
@@ -175,26 +198,26 @@ export default function LoginScreen() {
               style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
             >
               <Text style={styles.primaryBtnText}>Send Demo OTP</Text>
-              <ArrowRight size={17} color="#090D12" />
+              <ArrowRight size={17} color="#0B0E11" />
             </Pressable>
           ) : (
             <Pressable
               onPress={handleVerify}
-              disabled={loading}
+              disabled={loading || otp.length < 4}
               style={({ pressed }) => [
                 styles.primaryBtn,
                 pressed && { opacity: 0.9 },
-                loading && { opacity: 0.65 },
+                (loading || otp.length < 4) && { opacity: 0.55 },
               ]}
             >
               {loading ? (
-                <ActivityIndicator size="small" color="#090D12" />
+                <ActivityIndicator size="small" color="#0B0E11" />
               ) : (
                 <>
                   <Text style={styles.primaryBtnText}>
-                    Verify & Continue as {role === 'family' ? 'Family' : 'Crew'}
+                    Verify & Continue
                   </Text>
-                  <ArrowRight size={17} color="#090D12" />
+                  <ArrowRight size={17} color="#0B0E11" />
                 </>
               )}
             </Pressable>
@@ -203,7 +226,7 @@ export default function LoginScreen() {
           <View style={styles.note}>
             <ShieldCheck size={14} color={colors.emerald} />
             <Text style={styles.noteText}>
-              Demo OTP bypass (`1234`) connects directly to real Firebase Auth & Firestore (`tayyar-79d5b`). Dispatcher & Hospital roles run on the separate Web app.
+              Demo OTP bypass (1234) for hackathon testing. Dispatcher, Hospital & Admin sign in on Tayyar Web.
             </Text>
           </View>
         </View>
@@ -213,16 +236,8 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
+  root: { flex: 1, backgroundColor: colors.bg },
+  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
   card: {
     width: '100%',
     maxWidth: 440,
@@ -231,65 +246,39 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceBorder,
     borderRadius: radii.xl,
     padding: 24,
-    gap: 18,
+    gap: 16,
   },
-  subtitle: {
-    fontFamily: fonts.regular,
-    fontSize: 12.5,
-    color: colors.textSecondary,
-    lineHeight: 18,
-  },
-  roleRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  subtitle: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.textSecondary, lineHeight: 18 },
+  roleRow: { flexDirection: 'row', gap: 10 },
   roleCard: {
     flex: 1,
     backgroundColor: colors.surface,
     borderWidth: 1.5,
     borderColor: colors.surfaceBorder,
     borderRadius: radii.lg,
-    padding: 14,
-    gap: 5,
+    padding: 13,
+    gap: 4,
   },
-  roleCardFamily: {
-    borderColor: colors.red,
-    backgroundColor: colors.redBg,
-  },
-  roleCardCrew: {
-    borderColor: colors.teal,
-    backgroundColor: colors.tealBg,
-  },
-  roleTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 13.5,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  roleDesc: {
-    fontFamily: fonts.regular,
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  field: {
-    gap: 6,
-  },
-  otpHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  roleCardFamily: { borderColor: colors.red, backgroundColor: colors.redBg },
+  roleCardCrew: { borderColor: colors.teal, backgroundColor: colors.tealBg },
+  roleTitle: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.textSecondary, marginTop: 2 },
+  roleDesc: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted },
+  unitRow: { flexDirection: 'row', gap: 8 },
+  unitChip: {
+    flex: 1,
     alignItems: 'center',
+    paddingVertical: 9,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorder,
   },
-  changeText: {
-    fontFamily: fonts.semibold,
-    fontSize: 11,
-    color: colors.tealLight,
-  },
-  label: {
-    fontFamily: fonts.bold,
-    fontSize: 10.5,
-    color: colors.textMuted,
-    letterSpacing: 0.7,
-  },
+  unitChipActive: { borderColor: colors.teal, backgroundColor: colors.tealBg },
+  unitText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.textSecondary },
+  field: { gap: 6 },
+  otpHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  changeText: { fontFamily: fonts.semibold, fontSize: 11, color: colors.tealLight },
+  label: { fontFamily: fonts.bold, fontSize: 10, color: colors.textMuted, letterSpacing: 0.7 },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -299,24 +288,11 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceBorderStrong,
     borderRadius: radii.md,
     paddingHorizontal: 14,
-    height: 50,
+    height: 48,
   },
-  prefix: {
-    fontFamily: fonts.semibold,
-    fontSize: 15,
-    color: colors.textSecondary,
-  },
-  input: {
-    flex: 1,
-    color: colors.text,
-    fontFamily: fonts.semibold,
-    fontSize: 16,
-  },
-  otpInput: {
-    textAlign: 'center',
-    letterSpacing: 12,
-    fontSize: 22,
-  },
+  prefix: { fontFamily: fonts.semibold, fontSize: 15, color: colors.textSecondary },
+  input: { flex: 1, color: colors.text, fontFamily: fonts.semibold, fontSize: 16 },
+  otpInput: { textAlign: 'center', letterSpacing: 12, fontSize: 22 },
   errorBox: {
     backgroundColor: colors.redBg,
     borderWidth: 1,
@@ -324,11 +300,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     padding: 10,
   },
-  errorText: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.redLight,
-  },
+  errorText: { fontFamily: fonts.medium, fontSize: 12, color: colors.redLight },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -338,11 +310,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     backgroundColor: colors.teal,
   },
-  primaryBtnText: {
-    fontFamily: fonts.bold,
-    fontSize: 14.5,
-    color: '#090D12',
-  },
+  primaryBtnText: { fontFamily: fonts.bold, fontSize: 14.5, color: '#0B0E11' },
   note: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -351,11 +319,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.surfaceBorder,
   },
-  noteText: {
-    flex: 1,
-    fontFamily: fonts.regular,
-    fontSize: 11,
-    color: colors.textMuted,
-    lineHeight: 16,
-  },
+  noteText: { flex: 1, fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted, lineHeight: 16 },
 });

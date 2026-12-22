@@ -26,9 +26,9 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 6,
     paddingHorizontal: 12,
-    backgroundColor: '#070A0F',
+    backgroundColor: '#0B0E11',
     borderTopWidth: 1,
-    borderTopColor: colors.surfaceBorder,
+    borderTopColor: '#232B36',
   },
   text: {
     fontFamily: fonts.regular,

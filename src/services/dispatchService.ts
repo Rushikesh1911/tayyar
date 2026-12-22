@@ -152,6 +152,7 @@ export async function requestEmergencyFromFamily(params: {
   severity: Severity;
   ageBand: AgeBand;
   pickup: PickupLocation;
+  precomputedCandidates?: MatchCandidate[];
 }): Promise<Incident> {
   const store = useAppStore.getState();
   const user = store.user;
@@ -169,10 +170,20 @@ export async function requestEmergencyFromFamily(params: {
   const incidentId = generateId('inc');
   const trackToken = generateTrackToken();
 
-  const candidates = await computeTopCandidates({
-    condition: params.condition,
-    pickup: params.pickup,
-  });
+  // Instant booking (<300ms): reuse already-computed candidates or run instant Haversine match
+  // (Dispatcher Web enriches with live OSRM routes before confirming dispatch)
+  const candidates =
+    params.precomputedCandidates && params.precomputedCandidates.length > 0
+      ? params.precomputedCandidates
+      : matchHospitals({
+          condition: params.condition,
+          pickup: params.pickup,
+          hospitals: store.getHospitalsWithCapacity(),
+          timeOfDayMode: store.settings.timeOfDayMode,
+          monsoonMode: store.settings.monsoonMode,
+          now,
+          topN: 3,
+        });
 
   const incident: Incident = {
     id: incidentId,
@@ -220,6 +231,31 @@ export async function requestEmergencyFromFamily(params: {
   });
 
   return incident;
+}
+
+/**
+ * Allows Patient / Family to cancel a mistaken request while still awaiting dispatch.
+ */
+export async function cancelEmergencyRequest(incidentId: string): Promise<void> {
+  const store = useAppStore.getState();
+  const incident = store.incidents.find((i) => i.id === incidentId);
+  if (!incident) return;
+  if (!['requested', 'matching', 'pre_alerted'].includes(incident.status)) {
+    throw new Error('Cannot cancel after an ambulance has already been dispatched.');
+  }
+
+  const now = Date.now();
+  const updated: Incident = {
+    ...incident,
+    status: 'closed',
+    closedAt: now,
+    updatedAt: now,
+    lastRefusalReason: 'Cancelled by patient family',
+  };
+  await writeIncident(updated);
+  await syncPublicTracking(incident.trackToken, 'closed', 'Request cancelled', 0);
+  await logEvent(incident.id, 'closed', store.user?.name || 'Family', 'Request cancelled by patient family before dispatch.');
+  store.addToast({ type: 'info', title: 'Request cancelled' });
 }
 
 /**
@@ -429,17 +465,27 @@ export async function rerouteIncident(params: {
   }
 
   const best = nextCandidates[0];
+  // Preserve operational step so an already-onboard crew never gets reset back to "Accept Assignment"
+  const keptStatus: IncidentStatus = ['onboard', 'enroute_hospital', 'arrived', 'at_pickup', 'acknowledged'].includes(
+    incident.status
+  )
+    ? incident.status
+    : 'rerouted';
+
   const updated: Incident = {
     ...incident,
-    status: 'rerouted',
+    status: keptStatus,
     assignedHospitalId: best.hospitalId,
     assignedHospitalName: best.hospitalName,
     excludedHospitalIds,
     candidates: nextCandidates,
     etaSeconds: best.etaSeconds,
     routeGeoJson: best.routeGeoJson,
+    ...(useAmbOrigin ? { pickupRouteGeoJson: null, pickupEtaSeconds: 0 } : {}),
     updatedAt: now,
     rerouteCount: (incident.rerouteCount || 0) + 1,
+    reroutedFromHospital: oldHospitalName,
+    hospitalAlertStatus: 'sent',
     lastRefusalReason: params.reason,
     redirectionAvoided: true,
   };

@@ -161,6 +161,9 @@ export interface Incident {
   patientUid?: string;
   patientPhone?: string;
   rerouteCount?: number;
+  reroutedFromHospital?: string;
+  hospitalAlertStatus?: AlertStatus;
+  hospitalAckAt?: number;
   lastRefusalReason?: string;
   redirectionAvoided?: boolean;
   acknowledgedAt?: number;

@@ -4,6 +4,7 @@ import { Redirect, Slot, usePathname, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ambulance, ClipboardList, LogOut } from 'lucide-react-native';
 import { BrandLogo } from '@/components/BrandLogo';
+import { CrewAlertModal } from '@/components/CrewAlertModal';
 import { DemoFooter } from '@/components/DemoFooter';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { colors, fonts } from '@/constants/theme';
@@ -65,6 +66,7 @@ export default function CrewLayout() {
           </Text>
         </Pressable>
       </View>
+      <CrewAlertModal />
     </SafeAreaView>
   );
 }
