@@ -382,7 +382,13 @@ export default function FamilyTrackTab() {
 
           <View style={styles.metricMeta}>
             <Text style={styles.metaText}>
-              {CONDITIONS[incident.condition].label} • S{incident.severity} • Age {incident.ageBand}
+              {CONDITIONS[incident.condition].label} •{' '}
+              {incident.severity === 3
+                ? 'Priority response'
+                : incident.severity === 2
+                ? 'Urgent response'
+                : 'Standard response'}{' '}
+              • Age {incident.ageBand}
             </Text>
             <Text style={styles.metaRef}>{incident.id.slice(-8).toUpperCase()}</Text>
           </View>

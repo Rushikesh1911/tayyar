@@ -258,9 +258,9 @@ export default function FamilyBookScreen() {
           </View>
         </View>
 
-        {/* Severity */}
+        {/* Severity (plain language for families) */}
         <View style={styles.section}>
-          <Text style={styles.kicker}>SEVERITY</Text>
+          <Text style={styles.kicker}>HOW URGENT?</Text>
           <View style={styles.segRow}>
             {([1, 2, 3] as Severity[]).map((s) => {
               const active = severity === s;
@@ -274,12 +274,13 @@ export default function FamilyBookScreen() {
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.segText,
                       active && (s === 3 ? { color: colors.redLight } : { color: colors.text }),
                     ]}
                   >
-                    {s === 1 ? 'Moderate' : s === 2 ? 'High' : 'Critical'}
+                    {s === 1 ? 'Moderate' : s === 2 ? 'Urgent' : 'Life-threatening'}
                   </Text>
                 </Pressable>
               );
@@ -319,10 +320,12 @@ export default function FamilyBookScreen() {
               </Text>
               <Text style={styles.destMeta}>
                 {topHospital.feedStatus === 'none'
-                  ? 'Call to confirm'
+                  ? 'Call to confirm availability'
                   : topHospital.icuFree <= 0
-                  ? 'ICU FULL'
-                  : `ICU ${topHospital.icuFree} free • ER ${topHospital.erLoad}%`}{' '}
+                  ? 'Full right now (0 ICU free)'
+                  : topHospital.erLoad >= 60
+                  ? `Busy • ${topHospital.icuFree} ICU free`
+                  : `Ready • ${topHospital.icuFree} ICU free`}{' '}
                 • {topHospital.distanceKm} km
               </Text>
             </View>
@@ -464,7 +467,7 @@ const styles = StyleSheet.create({
   },
   segActive: { borderColor: colors.teal, backgroundColor: colors.tealBg },
   segCrit: { borderColor: colors.red, backgroundColor: colors.redBg },
-  segText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.textSecondary },
+  segText: { fontFamily: fonts.semibold, fontSize: 11, color: colors.textSecondary },
   ageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   ageChip: {
     width: '31.8%',
