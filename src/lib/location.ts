@@ -9,18 +9,34 @@ export interface GpsFix {
   speedKmh?: number;
 }
 
+export interface LocationFallback {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+export type GpsPermissionState = 'asking' | 'live' | 'denied' | 'unavailable';
+
 /**
  * Requests foreground location permission and returns current GPS coordinates.
- * Falls back cleanly to Dombivli Station East if permission is denied or GPS times out.
+ * If denied or unavailable, falls back to the provided last-known location (e.g. last hospital)
+ * before defaulting to Dombivli Station East.
  */
-export async function requestCurrentLocation(): Promise<GpsFix> {
+export async function requestCurrentLocation(
+  fallback?: LocationFallback | null
+): Promise<GpsFix> {
+  const fb: LocationFallback = fallback || {
+    lat: DOMBIVLI_CENTER.lat,
+    lng: DOMBIVLI_CENTER.lng,
+    label: 'Dombivli Station East (default)',
+  };
   try {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
       return {
-        lat: DOMBIVLI_CENTER.lat,
-        lng: DOMBIVLI_CENTER.lng,
-        label: 'Dombivli Station East (default)',
+        lat: fb.lat,
+        lng: fb.lng,
+        label: fb.label,
         granted: false,
       };
     }
@@ -53,24 +69,45 @@ export async function requestCurrentLocation(): Promise<GpsFix> {
     };
   } catch {
     return {
-      lat: DOMBIVLI_CENTER.lat,
-      lng: DOMBIVLI_CENTER.lng,
-      label: 'Dombivli Station East (GPS unavailable)',
+      lat: fb.lat,
+      lng: fb.lng,
+      label: fb.label,
       granted: false,
     };
   }
 }
 
 /**
- * Watches live device GPS coordinates for Ambulance Crew streaming to Firestore.
+ * Requests foreground GPS permission, immediately pushes an initial fix (so stationary
+ * ambulances update right away), and streams live device GPS coordinates for Crew.
  * Returns an unsubscribe function.
  */
 export async function watchLiveGps(
-  onUpdate: (lat: number, lng: number, speedKmh: number) => void
+  onUpdate: (lat: number, lng: number, speedKmh: number) => void,
+  onStatus?: (state: GpsPermissionState) => void
 ): Promise<() => void> {
   try {
+    onStatus?.('asking');
     const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return () => {};
+    if (status !== 'granted') {
+      onStatus?.('denied');
+      return () => {};
+    }
+
+    // Grab one immediate fix so a parked ambulance updates its real location right away
+    try {
+      const initial = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const speed =
+        initial.coords.speed && initial.coords.speed > 0
+          ? initial.coords.speed * 3.6
+          : 0;
+      onUpdate(initial.coords.latitude, initial.coords.longitude, speed);
+      onStatus?.('live');
+    } catch {
+      // Continue to watcher even if single fix times out
+    }
 
     const sub = await Location.watchPositionAsync(
       {
@@ -81,6 +118,7 @@ export async function watchLiveGps(
       (pos) => {
         const speedKmh =
           pos.coords.speed && pos.coords.speed > 0 ? pos.coords.speed * 3.6 : 0;
+        onStatus?.('live');
         onUpdate(pos.coords.latitude, pos.coords.longitude, speedKmh);
       }
     );
@@ -93,6 +131,7 @@ export async function watchLiveGps(
       }
     };
   } catch {
+    onStatus?.('unavailable');
     return () => {};
   }
 }

@@ -27,7 +27,7 @@ import { RideProgressBar } from '@/components/RideProgressBar';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
 import { formatAge, formatEta, generateId, isIncidentStale } from '@/lib/format';
-import { watchLiveGps } from '@/lib/location';
+import { GpsPermissionState, watchLiveGps } from '@/lib/location';
 import { haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
 import { rerouteIncident, updateCrewIncidentStatus } from '@/services/dispatchService';
 import { updateAmbulanceLocation } from '@/services/firestoreService';
@@ -58,23 +58,51 @@ export default function CrewHomeScreen() {
   const addToast = useAppStore((s) => s.addToast);
 
   const [busy, setBusy] = useState<string | null>(null);
-  const [gpsActive, setGpsActive] = useState(false);
+  const [gpsState, setGpsState] = useState<GpsPermissionState>('asking');
   const [gpsAttempt, setGpsAttempt] = useState(0);
   const [showRefuseModal, setShowRefuseModal] = useState(false);
   const [refuseReason, setRefuseReason] = useState(REFUSAL_REASONS[0]);
   const [openedStaleId, setOpenedStaleId] = useState<string | null>(null);
 
+  const gpsActive = gpsState === 'live';
+
   const myAmbId = user?.ambulanceId || 'amb-108-a1';
   const myAmb = ambulances.find((a) => a.id === myAmbId) || null;
+
+  // Last hospital where this unit left off (e.g. AIMS Dombivli) — used if GPS permission isn't granted
+  const lastHospital = useMemo(() => {
+    const prev = incidents.find((i) => i.crewId === myAmbId && i.assignedHospitalId);
+    if (!prev?.assignedHospitalId) return null;
+    return hospitals.find((h) => h.id === prev.assignedHospitalId) || null;
+  }, [incidents, hospitals, myAmbId]);
+
+  const effectiveAmb = useMemo(() => {
+    if (!myAmb) return null;
+    if (gpsActive) return myAmb;
+    if (lastHospital) {
+      return {
+        ...myAmb,
+        lat: lastHospital.lat,
+        lng: lastHospital.lng,
+        area: `${lastHospital.shortName} (last drop-off)`,
+      };
+    }
+    return myAmb;
+  }, [myAmb, gpsActive, lastHospital]);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
     let mounted = true;
-    watchLiveGps((lat, lng, speedKmh) => {
-      if (!mounted) return;
-      setGpsActive(true);
-      updateAmbulanceLocation(myAmbId, lat, lng, speedKmh).catch(() => {});
-    }).then((unsub) => {
+    watchLiveGps(
+      (lat, lng, speedKmh) => {
+        if (!mounted) return;
+        updateAmbulanceLocation(myAmbId, lat, lng, speedKmh).catch(() => {});
+      },
+      (state) => {
+        if (!mounted) return;
+        setGpsState(state);
+      }
+    ).then((unsub) => {
       stop = unsub;
     });
     return () => {
@@ -142,17 +170,17 @@ export default function CrewHomeScreen() {
     : false;
 
   const pickupDistanceKm = useMemo(() => {
-    if (!activeIncident || !myAmb) return null;
-    return haversineDistanceKm({ lat: myAmb.lat, lng: myAmb.lng }, activeIncident.pickup);
-  }, [activeIncident, myAmb]);
+    if (!activeIncident || !effectiveAmb) return null;
+    return haversineDistanceKm({ lat: effectiveAmb.lat, lng: effectiveAmb.lng }, activeIncident.pickup);
+  }, [activeIncident, effectiveAmb]);
 
   const pickupRoute = useMemo(() => {
-    if (!activeIncident || !myAmb || isToHospital) return null;
+    if (!activeIncident || !effectiveAmb || isToHospital) return null;
     return (
       activeIncident.pickupRouteGeoJson ||
-      haversineRouteFallback({ lat: myAmb.lat, lng: myAmb.lng }, activeIncident.pickup).geoJson
+      haversineRouteFallback({ lat: effectiveAmb.lat, lng: effectiveAmb.lng }, activeIncident.pickup).geoJson
     );
-  }, [activeIncident, myAmb, isToHospital]);
+  }, [activeIncident, effectiveAmb, isToHospital]);
 
   const hospRoute = useMemo(() => {
     if (!activeIncident) return cachedCrewRoute?.routeGeoJson || null;
@@ -247,7 +275,7 @@ export default function CrewHomeScreen() {
       <View style={styles.root}>
         <HospitalMap
           hospitals={hospitalsWithCap}
-          ambulance={myAmb ? { id: myAmb.id, callsign: myAmb.callsign, lat: myAmb.lat, lng: myAmb.lng } : null}
+          ambulance={effectiveAmb ? { id: effectiveAmb.id, callsign: effectiveAmb.callsign, lat: effectiveAmb.lat, lng: effectiveAmb.lng } : null}
           monsoonMode={settings.monsoonMode}
           height={mapHeight + 40}
         />
@@ -258,8 +286,24 @@ export default function CrewHomeScreen() {
             <Text style={styles.standbyTitle}>Online — Standby</Text>
           </View>
           <Text style={styles.standbySub}>
-            {myAmb?.callsign || myAmbId.toUpperCase()} is visible to Dispatcher Web. New assignments appear with chime & alert.
+            {effectiveAmb?.callsign || myAmbId.toUpperCase()} is visible to Dispatcher Web.
+            {!gpsActive && lastHospital
+              ? ` Defaulting near ${lastHospital.shortName} until GPS is enabled.`
+              : ' New assignments appear with chime & alert.'}
           </Text>
+          {(gpsState === 'denied' || gpsState === 'unavailable') ? (
+            <Pressable onPress={() => setGpsAttempt((v) => v + 1)} style={styles.staleCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.staleTitle}>Location permission needed</Text>
+                <Text style={styles.staleSub}>
+                  {lastHospital
+                    ? `Using last hospital: ${lastHospital.shortName}`
+                    : 'Tap to allow live ambulance GPS sharing.'}
+                </Text>
+              </View>
+              <Text style={styles.staleAction}>Allow GPS</Text>
+            </Pressable>
+          ) : null}
           <View style={styles.metaStrip}>
             <Pressable onPress={() => setGpsAttempt((v) => v + 1)} style={styles.metaCell}>
               <Crosshair size={14} color={gpsActive ? colors.emerald : colors.amberLight} />
@@ -301,7 +345,7 @@ export default function CrewHomeScreen() {
       <HospitalMap
         hospitals={hospitalsWithCap}
         pickup={activeIncident.pickup}
-        ambulance={myAmb ? { id: myAmb.id, callsign: myAmb.callsign, lat: myAmb.lat, lng: myAmb.lng } : null}
+        ambulance={effectiveAmb ? { id: effectiveAmb.id, callsign: effectiveAmb.callsign, lat: effectiveAmb.lat, lng: effectiveAmb.lng } : null}
         selectedHospitalId={activeIncident.assignedHospitalId}
         excludedHospitalIds={activeIncident.excludedHospitalIds}
         routeGeoJson={hospRoute}

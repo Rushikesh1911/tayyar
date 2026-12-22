@@ -90,10 +90,19 @@ export default function FamilyBookScreen() {
 
   const freeCount = ambulances.filter((a) => a.status === 'available').length;
 
+  // Default fallback when GPS is denied: near the last hospital this family incident visited (e.g. AIMS Dombivli)
+  const lastHospitalFallback = useMemo(() => {
+    const prev = incidents.find((i) => i.assignedHospitalId);
+    if (!prev?.assignedHospitalId) return null;
+    const hosp = hospitals.find((h) => h.id === prev.assignedHospitalId);
+    if (!hosp) return null;
+    return { lat: hosp.lat, lng: hosp.lng, label: `${hosp.shortName} (last location)` };
+  }, [incidents, hospitals]);
+
   const detectLocation = async () => {
     setLocLoading(true);
     try {
-      const fix = await requestCurrentLocation();
+      const fix = await requestCurrentLocation(lastHospitalFallback);
       setGpsGranted(fix.granted);
       setPickup({ lat: fix.lat, lng: fix.lng, label: fix.label });
     } finally {
@@ -103,7 +112,7 @@ export default function FamilyBookScreen() {
 
   useEffect(() => {
     detectLocation();
-  }, []);
+  }, [lastHospitalFallback?.lat, lastHospitalFallback?.lng]);
 
   const topCandidates = useMemo(() => {
     if (hospitalsWithCap.length === 0) return [];

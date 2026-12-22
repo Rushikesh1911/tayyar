@@ -352,10 +352,15 @@ export async function updateCrewIncidentStatus(
         : 'dispatched';
 
     if (status !== 'closed' || ownsAmbulance) {
+      const destHosp =
+        ['arrived', 'handover', 'closed'].includes(status) && incident.assignedHospitalId
+          ? store.hospitals.find((h) => h.id === incident.assignedHospitalId)
+          : null;
       await updateAmbulanceDoc(incident.crewId, {
         status: ambStatus,
         activeIncidentId: status === 'closed' ? null : incident.id,
         updatedAt: now,
+        ...(destHosp ? { lat: destHosp.lat, lng: destHosp.lng, area: destHosp.shortName } : {}),
       });
     }
   }
