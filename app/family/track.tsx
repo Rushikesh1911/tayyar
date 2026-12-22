@@ -27,7 +27,7 @@ import { IncidentTimeline } from '@/components/IncidentTimeline';
 import { RideProgressBar } from '@/components/RideProgressBar';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
-import { formatEta } from '@/lib/format';
+import { formatAge, formatEta, isIncidentStale } from '@/lib/format';
 import { haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
 import { cancelEmergencyRequest } from '@/services/dispatchService';
 import { subscribeIncidentEvents } from '@/services/firestoreService';
@@ -48,10 +48,16 @@ export default function FamilyTrackTab() {
 
   const [showLog, setShowLog] = useState(false);
 
+  // Prefer a fresh active incident; fall back to any open incident (flagged STALE), never an old closed one
   const incident = useMemo(
-    () => incidents.find((i) => i.status !== 'closed') || incidents[0] || null,
+    () =>
+      incidents.find((i) => i.status !== 'closed' && !isIncidentStale(i)) ||
+      incidents.find((i) => i.status !== 'closed') ||
+      null,
     [incidents]
   );
+
+  const stale = incident ? isIncidentStale(incident) : false;
 
   useEffect(() => {
     if (!incident) return;
@@ -295,6 +301,25 @@ export default function FamilyTrackTab() {
 
         <RideProgressBar status={incident.status} />
 
+        {stale ? (
+          <View style={styles.staleBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.staleTitle}>
+                STALE • Opened {formatAge(incident.createdAt)}
+              </Text>
+              <Text style={styles.staleSub}>
+                This request appears to be from an earlier session.
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => router.replace('/family' as never)}
+              style={styles.staleBtn}
+            >
+              <Text style={styles.staleBtnText}>New Booking</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {incident.reroutedFromHospital ? (
           <View style={styles.rerouteNote}>
             <Text style={styles.rerouteText}>
@@ -533,4 +558,24 @@ const styles = StyleSheet.create({
   emptySub: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, textAlign: 'center' },
   btn: { marginTop: 8, backgroundColor: colors.teal, paddingHorizontal: 22, paddingVertical: 12, borderRadius: radii.md },
   btnText: { fontFamily: fonts.bold, fontSize: 14, color: '#0B0E11' },
+  staleBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.amberBg,
+    borderWidth: 1,
+    borderColor: colors.amberBorder,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  staleTitle: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.amberLight },
+  staleSub: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary, marginTop: 1 },
+  staleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radii.sm,
+    backgroundColor: colors.amber,
+  },
+  staleBtnText: { fontFamily: fonts.bold, fontSize: 11, color: '#0B0E11' },
 });

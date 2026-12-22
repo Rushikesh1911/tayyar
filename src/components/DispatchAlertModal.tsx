@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { colors, fonts, radii } from '@/constants/theme';
-import { formatEta } from '@/lib/format';
+import { formatEta, isIncidentStale } from '@/lib/format';
 import { haversineDistanceKm } from '@/lib/routing';
 import { useAppStore } from '@/store/useAppStore';
 import { Incident, IncidentStatus } from '@/types';
@@ -151,7 +151,7 @@ export function DispatchAlertModal() {
       const prev = prevStatusRef.current[inc.id];
       prevStatusRef.current[inc.id] = inc.status;
 
-      if (prev !== inc.status && inc.status in TRANSITION_INFO) {
+      if (prev !== inc.status && inc.status in TRANSITION_INFO && !isIncidentStale(inc)) {
         const info = TRANSITION_INFO[inc.status]!;
         setAlert({ incident: inc, ...info });
         triggerSoundAndHaptic();

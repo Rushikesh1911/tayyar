@@ -20,7 +20,7 @@ import { HospitalMap } from '@/components/HospitalMap';
 import { AGE_BANDS, CONDITION_LIST } from '@/constants/conditions';
 import { DOMBIVLI_CENTER, MUMBAI_PICKUP_PRESETS } from '@/constants/mumbai';
 import { colors, fonts, radii } from '@/constants/theme';
-import { formatEta } from '@/lib/format';
+import { formatAge, formatEta, isIncidentStale } from '@/lib/format';
 import { requestCurrentLocation } from '@/lib/location';
 import { matchHospitals } from '@/lib/match';
 import { haversineDistanceKm } from '@/lib/routing';
@@ -54,7 +54,12 @@ export default function FamilyBookScreen() {
   const [booking, setBooking] = useState(false);
 
   const activeIncident = useMemo(
-    () => incidents.find((i) => i.status !== 'closed') || null,
+    () => incidents.find((i) => i.status !== 'closed' && !isIncidentStale(i)) || null,
+    [incidents]
+  );
+
+  const staleIncident = useMemo(
+    () => incidents.find((i) => i.status !== 'closed' && isIncidentStale(i)) || null,
     [incidents]
   );
 
@@ -173,6 +178,23 @@ export default function FamilyBookScreen() {
 
       <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.handle} />
+
+        {staleIncident ? (
+          <Pressable
+            onPress={() => router.push('/family/track' as never)}
+            style={styles.staleBanner}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.staleTitle}>
+                Previous request still open ({formatAge(staleIncident.createdAt)})
+              </Text>
+              <Text style={styles.staleSub} numberOfLines={1}>
+                {staleIncident.assignedHospitalName || staleIncident.pickup.label}
+              </Text>
+            </View>
+            <Text style={styles.staleAction}>View →</Text>
+          </Pressable>
+        ) : null}
 
         {/* Pickup Row + GPS Retry + Preset toggle */}
         <Pressable onPress={() => setShowPresets((v) => !v)} style={styles.pickupRow}>
@@ -487,4 +509,18 @@ const styles = StyleSheet.create({
   ctaText: { fontFamily: fonts.bold, fontSize: 15.5, color: '#FFFFFF' },
   hintRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   hintText: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted },
+  staleBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.amberBg,
+    borderWidth: 1,
+    borderColor: colors.amberBorder,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  staleTitle: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.amberLight },
+  staleSub: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary, marginTop: 1 },
+  staleAction: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.amberLight },
 });

@@ -155,6 +155,15 @@ export function generateTrackToken(): string {
   return out;
 }
 
+export const STALE_INCIDENT_MS = 2 * 60 * 60 * 1000; // 2 hours (matches Dispatcher Web)
+
+export function isIncidentStale(
+  incident: { status: string; createdAt: number },
+  now: number = Date.now()
+): boolean {
+  return incident.status !== 'closed' && now - incident.createdAt > STALE_INCIDENT_MS;
+}
+
 export function normalizeIndianPhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);

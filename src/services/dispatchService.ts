@@ -1,7 +1,7 @@
 import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { CONDITIONS } from '@/constants/conditions';
 import { db, isFirebaseConfigured } from '@/lib/firebase';
-import { generateId, generateTrackToken } from '@/lib/format';
+import { generateId, generateTrackToken, isIncidentStale } from '@/lib/format';
 import { serializeIncidentForFirestore } from '@/lib/firestoreGeo';
 import { matchHospitals, passesHardFilter } from '@/lib/match';
 import { fetchRoute, haversineDistanceKm, haversineRouteFallback, RouteResult } from '@/lib/routing';
@@ -158,9 +158,9 @@ export async function requestEmergencyFromFamily(params: {
   const user = store.user;
   if (!user) throw new Error('Sign in with your mobile number first.');
 
-  // Prevent accidental double-booking
+  // Prevent accidental double-booking ONLY for fresh active requests (stale >2h sessions never block a real emergency)
   const existingActive = store.incidents.find(
-    (i) => i.patientUid === user.uid && i.status !== 'closed'
+    (i) => i.patientUid === user.uid && i.status !== 'closed' && !isIncidentStale(i, now)
   );
   if (existingActive) {
     return existingActive;

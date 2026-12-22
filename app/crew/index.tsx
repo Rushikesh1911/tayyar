@@ -26,7 +26,7 @@ import { HospitalMap } from '@/components/HospitalMap';
 import { RideProgressBar } from '@/components/RideProgressBar';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
-import { formatEta, generateId } from '@/lib/format';
+import { formatAge, formatEta, generateId, isIncidentStale } from '@/lib/format';
 import { watchLiveGps } from '@/lib/location';
 import { haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
 import { rerouteIncident, updateCrewIncidentStatus } from '@/services/dispatchService';
@@ -62,6 +62,7 @@ export default function CrewHomeScreen() {
   const [gpsAttempt, setGpsAttempt] = useState(0);
   const [showRefuseModal, setShowRefuseModal] = useState(false);
   const [refuseReason, setRefuseReason] = useState(REFUSAL_REASONS[0]);
+  const [openedStaleId, setOpenedStaleId] = useState<string | null>(null);
 
   const myAmbId = user?.ambulanceId || 'amb-108-a1';
   const myAmb = ambulances.find((a) => a.id === myAmbId) || null;
@@ -82,10 +83,26 @@ export default function CrewHomeScreen() {
     };
   }, [myAmbId, gpsAttempt]);
 
-  const activeIncident = useMemo(
-    () => incidents.find((i) => i.crewId === myAmbId && i.status !== 'closed') || null,
+  // Mirror Dispatcher Web: fresh missions auto-open; stale (>2h) missions stay in Standby until explicitly opened
+  const freshMission = useMemo(
+    () =>
+      incidents.find(
+        (i) => i.crewId === myAmbId && i.status !== 'closed' && !isIncidentStale(i)
+      ) || null,
     [incidents, myAmbId]
   );
+
+  const staleMission = useMemo(
+    () =>
+      incidents.find(
+        (i) => i.crewId === myAmbId && i.status !== 'closed' && isIncidentStale(i)
+      ) || null,
+    [incidents, myAmbId]
+  );
+
+  const activeIncident =
+    freshMission || (openedStaleId && staleMission?.id === openedStaleId ? staleMission : null);
+  const isViewingStale = Boolean(activeIncident && isIncidentStale(activeIncident));
 
   const waitingRequestsCount = incidents.filter((i) => i.status === 'requested').length;
 
@@ -257,6 +274,23 @@ export default function CrewHomeScreen() {
               </Text>
             </View>
           </View>
+
+          {staleMission ? (
+            <Pressable
+              onPress={() => setOpenedStaleId(staleMission.id)}
+              style={styles.staleCard}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.staleTitle}>
+                  STALE • Open mission ({formatAge(staleMission.createdAt)})
+                </Text>
+                <Text style={styles.staleSub} numberOfLines={1}>
+                  {staleMission.assignedHospitalName || staleMission.pickup.label}
+                </Text>
+              </View>
+              <Text style={styles.staleAction}>Open →</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     );
@@ -278,6 +312,20 @@ export default function CrewHomeScreen() {
 
       <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.handle} />
+
+        {isViewingStale ? (
+          <View style={styles.staleCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.staleTitle}>
+                STALE • Opened {formatAge(activeIncident.createdAt)}
+              </Text>
+              <Text style={styles.staleSub}>Close if this test mission is already done.</Text>
+            </View>
+            <Pressable onPress={() => setOpenedStaleId(null)} style={styles.staleBackBtn}>
+              <Text style={styles.staleBackText}>← Standby</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={styles.headRow}>
           <View style={{ flex: 1 }}>
@@ -590,4 +638,27 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   modalConfirmText: { fontFamily: fonts.bold, fontSize: 14, color: '#FFFFFF' },
+  staleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.amberBg,
+    borderWidth: 1,
+    borderColor: colors.amberBorder,
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  staleTitle: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.amberLight },
+  staleSub: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary, marginTop: 1 },
+  staleAction: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.amberLight },
+  staleBackBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorderStrong,
+  },
+  staleBackText: { fontFamily: fonts.semibold, fontSize: 11, color: colors.text },
 });

@@ -12,7 +12,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { Ambulance, Building2, MapPin, X } from 'lucide-react-native';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
-import { formatEta } from '@/lib/format';
+import { formatEta, isIncidentStale } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { Incident } from '@/types';
 
@@ -38,7 +38,10 @@ export function CrewAlertModal() {
     if (!incidentsLoaded) return;
 
     const mine = incidents.filter(
-      (i) => i.crewId === myAmbId && ['assigned', 'matched', 'rerouted'].includes(i.status)
+      (i) =>
+        i.crewId === myAmbId &&
+        ['assigned', 'matched', 'rerouted'].includes(i.status) &&
+        !isIncidentStale(i)
     );
 
     if (!initializedRef.current) {
