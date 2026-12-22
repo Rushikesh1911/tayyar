@@ -118,6 +118,33 @@ function MapViewportSync({
   return null;
 }
 
+function splitRouteAtPoint(
+  coords: [number, number][],
+  pt: { lat: number; lng: number } | null
+): { traveled: [number, number][]; remaining: [number, number][] } {
+  if (!pt || coords.length < 3) {
+    return { traveled: [], remaining: coords };
+  }
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < coords.length; i++) {
+    const dLat = coords[i][0] - pt.lat;
+    const dLng = coords[i][1] - pt.lng;
+    const dSq = dLat * dLat + dLng * dLng;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx <= 0 || bestDistSq > 0.0045 * 0.0045) {
+    return { traveled: [], remaining: coords };
+  }
+  return {
+    traveled: coords.slice(0, bestIdx + 1),
+    remaining: [[pt.lat, pt.lng], ...coords.slice(bestIdx)],
+  };
+}
+
 const AMB_DIV_ICON = L.divIcon({
   className: '',
   html: `<div style="width:38px;height:38px;border-radius:19px;background:rgba(14,165,233,0.18);border:2px solid #38BDF8;box-shadow:0 0 0 6px rgba(14,165,233,0.18),0 4px 14px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;">
@@ -163,6 +190,19 @@ export function HospitalMap({
     if (!pickupRouteGeoJson?.coordinates?.length) return [];
     return pickupRouteGeoJson.coordinates.map(([lng, lat]) => [lat, lng]);
   }, [pickupRouteGeoJson]);
+
+  const pickupRouteSplit = useMemo(
+    () => splitRouteAtPoint(pickupRouteLatLngs, ambulance),
+    [pickupRouteLatLngs, ambulance?.lat, ambulance?.lng]
+  );
+
+  const hospRouteSplit = useMemo(
+    () =>
+      pickupRouteLatLngs.length < 2
+        ? splitRouteAtPoint(routeLatLngs, ambulance)
+        : { traveled: [], remaining: routeLatLngs },
+    [routeLatLngs, pickupRouteLatLngs.length, ambulance?.lat, ambulance?.lng]
+  );
 
   const fitPoints = useMemo<[number, number][]>(() => {
     const pts: [number, number][] = [];
@@ -227,17 +267,29 @@ export function HospitalMap({
               ))
             : null}
 
-          {pickupRouteLatLngs.length >= 2 ? (
+          {pickupRouteSplit.traveled.length >= 2 ? (
             <Polyline
-              positions={pickupRouteLatLngs}
-              pathOptions={{ color: '#38BDF8', weight: 4, opacity: 0.9, dashArray: '8 7' }}
+              positions={pickupRouteSplit.traveled}
+              pathOptions={{ color: '#64748B', weight: 4, opacity: 0.72, dashArray: '6 6' }}
+            />
+          ) : null}
+          {pickupRouteSplit.remaining.length >= 2 ? (
+            <Polyline
+              positions={pickupRouteSplit.remaining}
+              pathOptions={{ color: '#38BDF8', weight: 4, opacity: 0.92, dashArray: '8 7' }}
             />
           ) : null}
 
-          {routeLatLngs.length >= 2 ? (
+          {hospRouteSplit.traveled.length >= 2 ? (
+            <Polyline
+              positions={hospRouteSplit.traveled}
+              pathOptions={{ color: '#64748B', weight: 4.5, opacity: 0.78 }}
+            />
+          ) : null}
+          {hospRouteSplit.remaining.length >= 2 ? (
             <>
-              <Polyline positions={routeLatLngs} pathOptions={{ color: '#14B8A6', weight: 9, opacity: 0.22 }} />
-              <Polyline positions={routeLatLngs} pathOptions={{ color: '#2DD4BF', weight: 4.5, opacity: 0.96 }} />
+              <Polyline positions={hospRouteSplit.remaining} pathOptions={{ color: '#14B8A6', weight: 9, opacity: 0.24 }} />
+              <Polyline positions={hospRouteSplit.remaining} pathOptions={{ color: '#2DD4BF', weight: 4.5, opacity: 0.96 }} />
             </>
           ) : null}
 

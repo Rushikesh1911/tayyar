@@ -153,6 +153,30 @@ const LEAFLET_HTML = `<!DOCTYPE html>
       });
     }
 
+    function splitRouteAtPoint(coords, pt) {
+      if (!pt || !coords || coords.length < 3) {
+        return { traveled: [], remaining: coords || [] };
+      }
+      var bestIdx = 0;
+      var bestDistSq = Infinity;
+      for (var i = 0; i < coords.length; i++) {
+        var dLat = coords[i][0] - pt.lat;
+        var dLng = coords[i][1] - pt.lng;
+        var dSq = dLat * dLat + dLng * dLng;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+      // Only split when ambulance is actually on/near this route (~500m) and past the start
+      if (bestIdx <= 0 || bestDistSq > 0.0045 * 0.0045) {
+        return { traveled: [], remaining: coords };
+      }
+      var traveled = coords.slice(0, bestIdx + 1);
+      var remaining = [[pt.lat, pt.lng]].concat(coords.slice(bestIdx));
+      return { traveled: traveled, remaining: remaining };
+    }
+
     window.updateTayyarMap = function(payload) {
       if (!payload) return;
       layerHospitals.clearLayers();
@@ -180,17 +204,29 @@ const LEAFLET_HTML = `<!DOCTYPE html>
         });
       }
 
-      // Ambulance -> Patient dashed sky-blue route
+      // Ambulance -> Patient dashed sky-blue route (with gray traveled segment when moving)
       var prc = payload.pickupRouteCoords || [];
       if (prc.length >= 2) {
-        L.polyline(prc, { color: '#38BDF8', weight: 4, opacity: 0.9, dashArray: '8 7' }).addTo(layerRoute);
+        var pSplit = splitRouteAtPoint(prc, payload.ambulance);
+        if (pSplit.traveled.length >= 2) {
+          L.polyline(pSplit.traveled, { color: '#64748B', weight: 4, opacity: 0.72, dashArray: '6 6' }).addTo(layerRoute);
+        }
+        if (pSplit.remaining.length >= 2) {
+          L.polyline(pSplit.remaining, { color: '#38BDF8', weight: 4, opacity: 0.92, dashArray: '8 7' }).addTo(layerRoute);
+        }
       }
 
-      // Patient -> Hospital glowing teal route
+      // Patient/Ambulance -> Hospital route (gray traveled + glowing teal remaining)
       var rc = payload.routeCoords || [];
       if (rc.length >= 2) {
-        L.polyline(rc, { color: '#14B8A6', weight: 9, opacity: 0.24 }).addTo(layerRoute);
-        L.polyline(rc, { color: '#2DD4BF', weight: 4.5, opacity: 0.96 }).addTo(layerRoute);
+        var rSplit = prc.length < 2 ? splitRouteAtPoint(rc, payload.ambulance) : { traveled: [], remaining: rc };
+        if (rSplit.traveled.length >= 2) {
+          L.polyline(rSplit.traveled, { color: '#64748B', weight: 4.5, opacity: 0.78 }).addTo(layerRoute);
+        }
+        if (rSplit.remaining.length >= 2) {
+          L.polyline(rSplit.remaining, { color: '#14B8A6', weight: 9, opacity: 0.24 }).addTo(layerRoute);
+          L.polyline(rSplit.remaining, { color: '#2DD4BF', weight: 4.5, opacity: 0.96 }).addTo(layerRoute);
+        }
       }
 
       // Hospitals
