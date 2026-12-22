@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import L from 'leaflet';
 import {
   Circle,
   CircleMarker,
   MapContainer,
+  Marker,
   Polyline,
   Popup,
   TileLayer,
@@ -31,6 +33,7 @@ export interface HospitalMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   onSelectHospital?: (hospitalId: string) => void;
   height?: number | string;
+  bottomPadding?: number;
 }
 
 function ensureMapDarkStyles() {
@@ -75,11 +78,15 @@ function ClickCapture({ onMapClick }: { onMapClick?: (lat: number, lng: number) 
 
 function MapViewportSync({
   fitPoints,
+  bottomPadding = 48,
 }: {
   fitPoints: [number, number][];
+  bottomPadding?: number;
 }) {
   const map = useMap();
-  const key = fitPoints.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).slice(0, 4).join('|');
+  const key =
+    fitPoints.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).slice(0, 4).join('|') +
+    `|${bottomPadding}`;
 
   useEffect(() => {
     const raw = map as unknown as { _mapPane?: HTMLElement; _container?: HTMLElement };
@@ -87,7 +94,12 @@ function MapViewportSync({
     try {
       map.stop();
       if (fitPoints.length >= 2) {
-        map.fitBounds(fitPoints, { padding: [46, 46], maxZoom: 15, animate: false });
+        map.fitBounds(fitPoints, {
+          paddingTopLeft: [46, 62],
+          paddingBottomRight: [46, Math.max(48, bottomPadding)],
+          maxZoom: 15,
+          animate: false,
+        });
       } else if (fitPoints.length === 1) {
         map.setView(fitPoints[0], 14, { animate: false });
       }
@@ -106,6 +118,23 @@ function MapViewportSync({
   return null;
 }
 
+const AMB_DIV_ICON = L.divIcon({
+  className: '',
+  html: `<div style="width:38px;height:38px;border-radius:19px;background:rgba(14,165,233,0.18);border:2px solid #38BDF8;box-shadow:0 0 0 6px rgba(14,165,233,0.18),0 4px 14px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;">
+    <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="2.5" y="6" width="16" height="15" rx="3.5" fill="#F8FAFC" stroke="#0B0E11" stroke-width="1.5"/>
+      <path d="M18.5 9h3.5a2 2 0 0 1 1.7.95L25.5 13v6a2 2 0 0 1-2 2h-5V9z" fill="#E2E8F0" stroke="#0B0E11" stroke-width="1.5"/>
+      <rect x="19.5" y="10.8" width="4" height="3.2" rx="0.8" fill="#0EA5E9"/>
+      <rect x="9" y="9" width="3" height="9" rx="0.7" fill="#DC2626"/>
+      <rect x="6" y="12" width="9" height="3" rx="0.7" fill="#DC2626"/>
+      <circle cx="7.5" cy="21" r="2.2" fill="#0B0E11" stroke="#F8FAFC" stroke-width="1"/>
+      <circle cx="20.5" cy="21" r="2.2" fill="#0B0E11" stroke="#F8FAFC" stroke-width="1"/>
+    </svg>
+  </div>`,
+  iconSize: [38, 38],
+  iconAnchor: [19, 19],
+});
+
 export function HospitalMap({
   hospitals = [],
   pickup = null,
@@ -119,6 +148,7 @@ export function HospitalMap({
   onMapClick,
   onSelectHospital,
   height = 420,
+  bottomPadding = 48,
 }: HospitalMapProps) {
   useEffect(() => {
     ensureMapDarkStyles();
@@ -153,12 +183,19 @@ export function HospitalMap({
     <View
       style={[
         styles.wrapper,
-        { height: typeof height === 'number' ? height : ('100%' as unknown as number) },
+        height === '100%'
+          ? styles.wrapperFull
+          : { height: typeof height === 'number' ? height : ('100%' as unknown as number) },
       ]}
     >
       <div
         className="tayyar-map-wrap"
-        style={{ width: '100%', height: '100%', borderRadius: radii.lg, overflow: 'hidden' }}
+        style={{
+          width: '100%',
+          height: '100%',
+          borderRadius: height === '100%' ? 0 : radii.lg,
+          overflow: 'hidden',
+        }}
       >
         <MapContainer center={center} zoom={13} style={{ width: '100%', height: '100%' }} scrollWheelZoom>
           <TileLayer
@@ -167,7 +204,7 @@ export function HospitalMap({
           />
 
           <ClickCapture onMapClick={onMapClick} />
-          <MapViewportSync fitPoints={fitPoints} />
+          <MapViewportSync fitPoints={fitPoints} bottomPadding={bottomPadding} />
 
           {monsoonMode
             ? MUMBAI_FLOOD_ZONES.map((z) => (
@@ -253,25 +290,21 @@ export function HospitalMap({
           {pickup ? (
             <CircleMarker
               center={[pickup.lat, pickup.lng]}
-              radius={10}
-              pathOptions={{ color: '#FFFFFF', weight: 3, fillColor: '#EF4444', fillOpacity: 1 }}
+              radius={9}
+              pathOptions={{ color: '#FFFFFF', weight: 2.5, fillColor: '#DC2626', fillOpacity: 1 }}
             >
-              <Tooltip permanent direction="top" offset={[0, -10]}>
-                <span style={{ fontSize: 11, fontWeight: 700 }}>Patient: {pickup.label}</span>
+              <Tooltip direction="top" offset={[0, -10]} opacity={0.96}>
+                <span style={{ fontSize: 11, fontWeight: 600 }}>Pickup: {pickup.label}</span>
               </Tooltip>
             </CircleMarker>
           ) : null}
 
           {ambulance ? (
-            <CircleMarker
-              center={[ambulance.lat, ambulance.lng]}
-              radius={11}
-              pathOptions={{ color: '#FFFFFF', weight: 3, fillColor: '#0EA5E9', fillOpacity: 1 }}
-            >
-              <Tooltip permanent direction="top" offset={[0, -12]}>
-                <span style={{ fontSize: 11, fontWeight: 700 }}>Amb {ambulance.callsign}</span>
+            <Marker position={[ambulance.lat, ambulance.lng]} icon={AMB_DIV_ICON} zIndexOffset={500}>
+              <Tooltip direction="top" offset={[0, -20]} opacity={0.96}>
+                <span style={{ fontSize: 11, fontWeight: 600 }}>Amb {ambulance.callsign}</span>
               </Tooltip>
-            </CircleMarker>
+            </Marker>
           ) : null}
         </MapContainer>
       </div>
@@ -288,5 +321,10 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceBorder,
     overflow: 'hidden',
     backgroundColor: '#0B0F14',
+  },
+  wrapperFull: {
+    flex: 1,
+    borderRadius: 0,
+    borderWidth: 0,
   },
 });

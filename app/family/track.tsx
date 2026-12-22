@@ -22,16 +22,18 @@ import {
   Share2,
   XCircle,
 } from 'lucide-react-native';
+import { ExpandableMapSheet } from '@/components/ExpandableMapSheet';
 import { HospitalMap } from '@/components/HospitalMap';
 import { IncidentTimeline } from '@/components/IncidentTimeline';
 import { RideProgressBar } from '@/components/RideProgressBar';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
 import { formatAge, formatEta, isIncidentStale } from '@/lib/format';
-import { haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
+import { fetchRoute, haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
 import { cancelEmergencyRequest } from '@/services/dispatchService';
 import { subscribeIncidentEvents } from '@/services/firestoreService';
 import { useAppStore } from '@/store/useAppStore';
+import { GeoJsonLineString } from '@/types';
 
 export default function FamilyTrackTab() {
   const router = useRouter();
@@ -47,6 +49,7 @@ export default function FamilyTrackTab() {
   const addToast = useAppStore((s) => s.addToast);
 
   const [showLog, setShowLog] = useState(false);
+  const [osrmHospRoute, setOsrmHospRoute] = useState<GeoJsonLineString | null>(null);
 
   // Prefer a fresh active incident; fall back to any open incident (flagged STALE), never an old closed one
   const incident = useMemo(
@@ -129,12 +132,37 @@ export default function FamilyTrackTab() {
     );
   }, [incident, assignedAmb, isToHospital]);
 
+  // Auto-upgrade any straight-line hospital route into real OSRM road geometry
+  useEffect(() => {
+    if (!incident || !assignedHosp || !isToHospital) {
+      setOsrmHospRoute(null);
+      return;
+    }
+    if ((incident.routeGeoJson?.coordinates?.length || 0) >= 3) {
+      setOsrmHospRoute(null);
+      return;
+    }
+    const origin = assignedAmb
+      ? { lat: assignedAmb.lat, lng: assignedAmb.lng }
+      : incident.pickup;
+    let cancelled = false;
+    fetchRoute(origin, { lat: assignedHosp.lat, lng: assignedHosp.lng }).then((res) => {
+      if (!cancelled && res.geoJson.coordinates.length >= 2) {
+        setOsrmHospRoute(res.geoJson);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [incident?.id, incident?.assignedHospitalId, incident?.routeGeoJson?.coordinates?.length, isToHospital, assignedHosp?.lat, assignedHosp?.lng]);
+
   const hospRoute = useMemo(() => {
+    if (osrmHospRoute) return osrmHospRoute;
     if (!incident) return null;
     if (incident.routeGeoJson) return incident.routeGeoJson;
     if (!assignedHosp) return null;
     return haversineRouteFallback(incident.pickup, { lat: assignedHosp.lat, lng: assignedHosp.lng }).geoJson;
-  }, [incident, assignedHosp]);
+  }, [osrmHospRoute, incident, assignedHosp]);
 
   const handleCall = (num: string) => {
     Linking.openURL(`tel:${num.replace(/[^\d+]/g, '')}`).catch(() => {
@@ -270,9 +298,10 @@ export default function FamilyTrackTab() {
 
   return (
     <View style={styles.root}>
+      {/* Full-bleed Blinkit/Uber-style live tracking map */}
       <HospitalMap
         hospitals={hospitalsWithCap}
-        pickup={incident.pickup}
+        pickup={isToHospital ? null : incident.pickup}
         ambulance={
           assignedAmb
             ? { id: assignedAmb.id, callsign: assignedAmb.callsign, lat: assignedAmb.lat, lng: assignedAmb.lng }
@@ -282,159 +311,165 @@ export default function FamilyTrackTab() {
         routeGeoJson={hospRoute}
         pickupRouteGeoJson={pickupRoute}
         monsoonMode={settings.monsoonMode}
-        height={mapHeight}
+        height="100%"
+        bottomPadding={Math.round(screenH * 0.30)}
       />
 
-      <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
-        <View style={styles.handle} />
-
-        <View style={styles.headlineRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.headline}>{stateCopy.title}</Text>
-            <Text style={styles.sub}>{stateCopy.sub}</Text>
-          </View>
-          <View style={styles.etaBox}>
-            <Text style={styles.etaValue}>{stateCopy.eta}</Text>
-            <Text style={styles.etaLabel}>ETA</Text>
-          </View>
-        </View>
-
-        <RideProgressBar status={incident.status} />
-
-        {stale ? (
-          <View style={styles.staleBanner}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.staleTitle}>
-                STALE • Opened {formatAge(incident.createdAt)}
-              </Text>
-              <Text style={styles.staleSub}>
-                This request appears to be from an earlier session.
-              </Text>
+      <ExpandableMapSheet
+        peekHeight={Math.round(screenH * 0.29)}
+        peekContent={
+          <>
+            <View style={styles.headlineRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.headline}>{stateCopy.title}</Text>
+                <Text style={styles.sub} numberOfLines={1}>{stateCopy.sub}</Text>
+              </View>
+              <View style={styles.etaBox}>
+                <Text style={styles.etaValue}>{stateCopy.eta}</Text>
+                <Text style={styles.etaLabel}>ETA</Text>
+              </View>
             </View>
-            <Pressable
-              onPress={() => router.replace('/family' as never)}
-              style={styles.staleBtn}
-            >
-              <Text style={styles.staleBtnText}>New Booking</Text>
-            </Pressable>
-          </View>
-        ) : null}
 
-        {incident.reroutedFromHospital ? (
-          <View style={styles.rerouteNote}>
-            <Text style={styles.rerouteText}>
-              Switched from {incident.reroutedFromHospital} to a ready ER.
-            </Text>
-          </View>
-        ) : null}
+            <RideProgressBar status={incident.status} />
 
-        {/* Quick Emergency Actions */}
-        <View style={styles.quickRow}>
-          <Pressable onPress={() => handleCall('108')} style={styles.quickBtn}>
-            <Phone size={14} color={colors.redLight} />
-            <Text style={styles.quickText}>Call 108</Text>
-          </Pressable>
-          {assignedHosp?.phone ? (
-            <Pressable onPress={() => handleCall(assignedHosp.phone!)} style={styles.quickBtn}>
-              <Phone size={14} color={colors.tealLight} />
-              <Text style={styles.quickText}>Call ER</Text>
-            </Pressable>
-          ) : null}
-          <Pressable onPress={handleShare} style={styles.quickBtn}>
-            <Share2 size={14} color={colors.textSecondary} />
-            <Text style={styles.quickText}>Share</Text>
-          </Pressable>
-        </View>
+            {stale ? (
+              <View style={styles.staleBanner}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.staleTitle}>
+                    STALE • Opened {formatAge(incident.createdAt)}
+                  </Text>
+                  <Text style={styles.staleSub}>
+                    This request appears to be from an earlier session.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => router.replace('/family' as never)}
+                  style={styles.staleBtn}
+                >
+                  <Text style={styles.staleBtnText}>New Booking</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
-        <View style={styles.summaryCard}>
-          <View style={styles.metricRow}>
-            <Ambulance size={17} color={colors.blue} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.metricLabel}>AMBULANCE UNIT</Text>
-              <Text style={styles.metricValue}>
-                {assignedAmb
-                  ? `${assignedAmb.callsign}${ambDistanceKm !== null && !isToHospital ? `  •  ${ambDistanceKm.toFixed(1)} km` : ''}`
-                  : freeAmbulances.length > 0
-                  ? `${freeAmbulances.length} available nearby`
-                  : 'Assigning next unit'}
-              </Text>
-            </View>
-          </View>
+            {incident.status === 'closed' ? (
+              <Pressable onPress={() => router.replace('/family' as never)} style={styles.doneBtn}>
+                <CheckCircle2 size={18} color="#0B0E11" />
+                <Text style={styles.doneBtnText}>Book Another Ambulance</Text>
+              </Pressable>
+            ) : null}
+          </>
+        }
+        expandedContent={
+          <>
+            {incident.reroutedFromHospital ? (
+              <View style={styles.rerouteNote}>
+                <Text style={styles.rerouteText}>
+                  Switched from {incident.reroutedFromHospital} to a ready ER.
+                </Text>
+              </View>
+            ) : null}
 
-          <View style={styles.divider} />
-
-          <View style={styles.metricRow}>
-            <Building2 size={17} color={colors.tealLight} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.metricLabel}>DESTINATION HOSPITAL</Text>
-              <Text style={styles.metricValue} numberOfLines={1}>
-                {incident.assignedHospitalName ||
-                  incident.candidates?.[0]?.hospitalName ||
-                  'Selecting nearest ready ER'}
-              </Text>
-              {incident.hospitalAlertStatus === 'accepted' ? (
-                <Text style={styles.erReadyText}>ER confirmed ready for arrival</Text>
+            <View style={styles.quickRow}>
+              <Pressable onPress={() => handleCall('108')} style={styles.quickBtn}>
+                <Phone size={14} color={colors.redLight} />
+                <Text style={styles.quickText}>Call 108</Text>
+              </Pressable>
+              {assignedHosp?.phone ? (
+                <Pressable onPress={() => handleCall(assignedHosp.phone!)} style={styles.quickBtn}>
+                  <Phone size={14} color={colors.tealLight} />
+                  <Text style={styles.quickText}>Call ER</Text>
+                </Pressable>
               ) : null}
+              <Pressable onPress={handleShare} style={styles.quickBtn}>
+                <Share2 size={14} color={colors.textSecondary} />
+                <Text style={styles.quickText}>Share</Text>
+              </Pressable>
             </View>
-          </View>
 
-          <View style={styles.divider} />
+            <View style={styles.summaryCard}>
+              <View style={styles.metricRow}>
+                <Ambulance size={17} color={colors.blue} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.metricLabel}>AMBULANCE UNIT</Text>
+                  <Text style={styles.metricValue}>
+                    {assignedAmb
+                      ? `${assignedAmb.callsign}${ambDistanceKm !== null && !isToHospital ? `  •  ${ambDistanceKm.toFixed(1)} km` : ''}`
+                      : freeAmbulances.length > 0
+                      ? `${freeAmbulances.length} available nearby`
+                      : 'Assigning next unit'}
+                  </Text>
+                </View>
+              </View>
 
-          <View style={styles.metricMeta}>
-            <Text style={styles.metaText}>
-              {CONDITIONS[incident.condition].label} •{' '}
-              {incident.severity === 3
-                ? 'Priority response'
-                : incident.severity === 2
-                ? 'Urgent response'
-                : 'Standard response'}{' '}
-              • Age {incident.ageBand}
-            </Text>
-            <Text style={styles.metaRef}>{incident.id.slice(-8).toUpperCase()}</Text>
-          </View>
-        </View>
+              <View style={styles.divider} />
 
-        {incident.status === 'closed' ? (
-          <View style={styles.summaryStrip}>
-            <View style={styles.sumCell}>
-              <Text style={styles.sumVal}>{totalMins !== null ? `${totalMins}m` : '—'}</Text>
-              <Text style={styles.sumLbl}>TOTAL TIME</Text>
+              <View style={styles.metricRow}>
+                <Building2 size={17} color={colors.tealLight} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.metricLabel}>DESTINATION HOSPITAL</Text>
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {incident.assignedHospitalName ||
+                      incident.candidates?.[0]?.hospitalName ||
+                      'Selecting nearest ready ER'}
+                  </Text>
+                  {incident.hospitalAlertStatus === 'accepted' ? (
+                    <Text style={styles.erReadyText}>ER confirmed ready for arrival</Text>
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.metricMeta}>
+                <Text style={styles.metaText}>
+                  {CONDITIONS[incident.condition].label} •{' '}
+                  {incident.severity === 3
+                    ? 'Priority response'
+                    : incident.severity === 2
+                    ? 'Urgent response'
+                    : 'Standard response'}{' '}
+                  • Age {incident.ageBand}
+                </Text>
+                <Text style={styles.metaRef}>{incident.id.slice(-8).toUpperCase()}</Text>
+              </View>
             </View>
-            <View style={styles.sumDiv} />
-            <View style={styles.sumCell}>
-              <Text style={styles.sumVal}>{incident.rerouteCount || 0}</Text>
-              <Text style={styles.sumLbl}>REROUTES</Text>
-            </View>
-          </View>
-        ) : null}
 
-        {canCancel ? (
-          <Pressable onPress={handleCancel} style={styles.cancelBtn}>
-            <XCircle size={15} color={colors.redLight} />
-            <Text style={styles.cancelText}>Cancel Request</Text>
-          </Pressable>
-        ) : null}
+            {incident.status === 'closed' ? (
+              <View style={styles.summaryStrip}>
+                <View style={styles.sumCell}>
+                  <Text style={styles.sumVal}>{totalMins !== null ? `${totalMins}m` : '—'}</Text>
+                  <Text style={styles.sumLbl}>TOTAL TIME</Text>
+                </View>
+                <View style={styles.sumDiv} />
+                <View style={styles.sumCell}>
+                  <Text style={styles.sumVal}>{incident.rerouteCount || 0}</Text>
+                  <Text style={styles.sumLbl}>REROUTES</Text>
+                </View>
+              </View>
+            ) : null}
 
-        {incident.status === 'closed' ? (
-          <Pressable onPress={() => router.replace('/family' as never)} style={styles.doneBtn}>
-            <CheckCircle2 size={18} color="#0B0E11" />
-            <Text style={styles.doneBtnText}>Book Another Ambulance</Text>
-          </Pressable>
-        ) : null}
+            {canCancel ? (
+              <Pressable onPress={handleCancel} style={styles.cancelBtn}>
+                <XCircle size={15} color={colors.redLight} />
+                <Text style={styles.cancelText}>Cancel Request</Text>
+              </Pressable>
+            ) : null}
 
-        <Pressable onPress={() => setShowLog((v) => !v)} style={styles.logToggle}>
-          <Text style={styles.logToggleText}>
-            Event Timeline ({(eventsByIncident[incident.id] || []).length})
-          </Text>
-          {showLog ? <ChevronUp size={16} color={colors.textSecondary} /> : <ChevronDown size={16} color={colors.textSecondary} />}
-        </Pressable>
+            <Pressable onPress={() => setShowLog((v) => !v)} style={styles.logToggle}>
+              <Text style={styles.logToggleText}>
+                Event Timeline ({(eventsByIncident[incident.id] || []).length})
+              </Text>
+              {showLog ? <ChevronUp size={16} color={colors.textSecondary} /> : <ChevronDown size={16} color={colors.textSecondary} />}
+            </Pressable>
 
-        {showLog ? (
-          <View style={styles.logBox}>
-            <IncidentTimeline events={eventsByIncident[incident.id] || []} />
-          </View>
-        ) : null}
-      </ScrollView>
+            {showLog ? (
+              <View style={styles.logBox}>
+                <IncidentTimeline events={eventsByIncident[incident.id] || []} />
+              </View>
+            ) : null}
+          </>
+        }
+      />
     </View>
   );
 }

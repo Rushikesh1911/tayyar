@@ -30,6 +30,8 @@ export interface HospitalMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   onSelectHospital?: (hospitalId: string) => void;
   height?: number | string;
+  /** Extra bottom padding in px so fitBounds frames routes above a bottom sheet */
+  bottomPadding?: number;
 }
 
 interface SerializedHospital {
@@ -59,6 +61,7 @@ interface MapPayload {
   routeCoords: [number, number][];
   pickupRouteCoords: [number, number][];
   monsoonMode: boolean;
+  bottomPadding: number;
 }
 
 const LEAFLET_HTML = `<!DOCTYPE html>
@@ -94,19 +97,16 @@ const LEAFLET_HTML = `<!DOCTYPE html>
       font-size: 9px !important;
     }
     .leaflet-control-attribution a { color: #94A3B8 !important; }
-    .amb-dot {
-      width: 22px;
-      height: 22px;
-      border-radius: 11px;
-      background: #0EA5E9;
-      border: 3px solid #FFFFFF;
-      box-shadow: 0 0 0 6px rgba(14,165,233,0.32), 0 4px 12px rgba(0,0,0,0.5);
+    .amb-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 19px;
+      background: rgba(14, 165, 233, 0.18);
+      border: 2px solid #38BDF8;
+      box-shadow: 0 0 0 6px rgba(14,165,233,0.18), 0 4px 14px rgba(0,0,0,0.6);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 11px;
-      color: #fff;
-      font-weight: 900;
     }
     .hosp-label {
       background: rgba(11,15,20,0.88);
@@ -242,37 +242,46 @@ const LEAFLET_HTML = `<!DOCTYPE html>
         marker.addTo(layerHospitals);
       });
 
-      // Patient pickup marker
+      // Patient pickup marker (clean hover/tap tooltip — zero overlap with ambulance!)
       var fitPts = [];
       if (payload.pickup) {
         fitPts.push([payload.pickup.lat, payload.pickup.lng]);
         L.circleMarker([payload.pickup.lat, payload.pickup.lng], {
-          radius: 10,
+          radius: 9,
           color: '#FFFFFF',
-          weight: 3,
-          fillColor: '#EF4444',
+          weight: 2.5,
+          fillColor: '#DC2626',
           fillOpacity: 1
-        }).bindTooltip('Patient: ' + escapeHtml(payload.pickup.label), {
-          permanent: true,
+        }).bindTooltip('Pickup: ' + escapeHtml(payload.pickup.label), {
           direction: 'top',
           offset: [0, -10]
         }).addTo(layerPickup);
       }
 
-      // Live Ambulance marker
+      // Live Ambulance Google-Maps-style SVG avatar (zero permanent overlapping white label!)
       if (payload.ambulance) {
         fitPts.push([payload.ambulance.lat, payload.ambulance.lng]);
+        var ambSvg = '<div class="amb-avatar">' +
+          '<svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+            '<rect x="2.5" y="6" width="16" height="15" rx="3.5" fill="#F8FAFC" stroke="#0B0E11" stroke-width="1.5"/>' +
+            '<path d="M18.5 9h3.5a2 2 0 0 1 1.7.95L25.5 13v6a2 2 0 0 1-2 2h-5V9z" fill="#E2E8F0" stroke="#0B0E11" stroke-width="1.5"/>' +
+            '<rect x="19.5" y="10.8" width="4" height="3.2" rx="0.8" fill="#0EA5E9"/>' +
+            '<rect x="9" y="9" width="3" height="9" rx="0.7" fill="#DC2626"/>' +
+            '<rect x="6" y="12" width="9" height="3" rx="0.7" fill="#DC2626"/>' +
+            '<circle cx="7.5" cy="21" r="2.2" fill="#0B0E11" stroke="#F8FAFC" stroke-width="1"/>' +
+            '<circle cx="20.5" cy="21" r="2.2" fill="#0B0E11" stroke="#F8FAFC" stroke-width="1"/>' +
+          '</svg>' +
+        '</div>';
         var icon = L.divIcon({
           className: '',
-          html: '<div class="amb-dot">+</div>',
-          iconSize: [28, 28],
-          iconAnchor: [14, 14]
+          html: ambSvg,
+          iconSize: [38, 38],
+          iconAnchor: [19, 19]
         });
-        L.marker([payload.ambulance.lat, payload.ambulance.lng], { icon: icon })
+        L.marker([payload.ambulance.lat, payload.ambulance.lng], { icon: icon, zIndexOffset: 500 })
           .bindTooltip('Amb ' + escapeHtml(payload.ambulance.callsign), {
-            permanent: true,
             direction: 'top',
-            offset: [0, -14]
+            offset: [0, -20]
           })
           .addTo(layerAmb);
       }
@@ -282,14 +291,20 @@ const LEAFLET_HTML = `<!DOCTYPE html>
 
       var boundsKey = (payload.pickup ? payload.pickup.lat.toFixed(3) + ',' + payload.pickup.lng.toFixed(3) : '') +
         '|' + (payload.selectedHospitalId || '') +
-        '|' + (rc.length) + '|' + (prc.length);
+        '|' + (rc.length) + '|' + (prc.length) + '|' + (payload.bottomPadding || 0);
 
       if (boundsKey !== lastBoundsKey && fitPts.length > 0) {
         lastBoundsKey = boundsKey;
+        var bPad = Math.max(48, payload.bottomPadding || 48);
         if (fitPts.length >= 2) {
-          map.fitBounds(fitPts, { padding: [46, 46], maxZoom: 15, animate: true });
+          map.fitBounds(fitPts, {
+            paddingTopLeft: [46, 62],
+            paddingBottomRight: [46, bPad],
+            maxZoom: 15,
+            animate: false
+          });
         } else {
-          map.setView(fitPts[0], 14, { animate: true });
+          map.setView(fitPts[0], 14, { animate: false });
         }
       }
     };
@@ -312,6 +327,7 @@ export function HospitalMap({
   onMapClick,
   onSelectHospital,
   height = 360,
+  bottomPadding = 48,
 }: HospitalMapProps) {
   const webViewRef = useRef<{ injectJavaScript: (script: string) => void } | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -357,6 +373,7 @@ export function HospitalMap({
       routeCoords,
       pickupRouteCoords,
       monsoonMode,
+      bottomPadding,
     };
   }, [
     hospitals,
@@ -368,6 +385,7 @@ export function HospitalMap({
     routeGeoJson,
     pickupRouteGeoJson,
     monsoonMode,
+    bottomPadding,
   ]);
 
   const pushPayload = useCallback((data: MapPayload) => {
@@ -401,7 +419,9 @@ export function HospitalMap({
     <View
       style={[
         styles.wrapper,
-        { height: typeof height === 'number' ? height : 360 },
+        height === '100%'
+          ? styles.wrapperFull
+          : { height: typeof height === 'number' ? height : 360 },
       ]}
     >
       <TypedWebView
@@ -451,6 +471,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#0B0F14',
     position: 'relative',
+  },
+  wrapperFull: {
+    flex: 1,
+    borderRadius: 0,
+    borderWidth: 0,
   },
   webview: {
     flex: 1,

@@ -22,17 +22,18 @@ import {
   WifiOff,
   X,
 } from 'lucide-react-native';
+import { ExpandableMapSheet } from '@/components/ExpandableMapSheet';
 import { HospitalMap } from '@/components/HospitalMap';
 import { RideProgressBar } from '@/components/RideProgressBar';
 import { CONDITIONS } from '@/constants/conditions';
 import { colors, fonts, radii } from '@/constants/theme';
 import { formatAge, formatEta, generateId, isIncidentStale } from '@/lib/format';
 import { GpsPermissionState, watchLiveGps } from '@/lib/location';
-import { haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
+import { fetchRoute, haversineDistanceKm, haversineRouteFallback } from '@/lib/routing';
 import { rerouteIncident, updateCrewIncidentStatus } from '@/services/dispatchService';
 import { updateAmbulanceLocation } from '@/services/firestoreService';
 import { useAppStore } from '@/store/useAppStore';
-import { IncidentStatus } from '@/types';
+import { GeoJsonLineString, IncidentStatus } from '@/types';
 
 const REFUSAL_REASONS = [
   'No ICU bed available',
@@ -63,6 +64,7 @@ export default function CrewHomeScreen() {
   const [showRefuseModal, setShowRefuseModal] = useState(false);
   const [refuseReason, setRefuseReason] = useState(REFUSAL_REASONS[0]);
   const [openedStaleId, setOpenedStaleId] = useState<string | null>(null);
+  const [osrmHospRoute, setOsrmHospRoute] = useState<GeoJsonLineString | null>(null);
 
   const gpsActive = gpsState === 'live';
 
@@ -182,12 +184,45 @@ export default function CrewHomeScreen() {
     );
   }, [activeIncident, effectiveAmb, isToHospital]);
 
+  // Auto-upgrade any straight-line (<=2 pts) hospital route into a real OSRM road route
+  useEffect(() => {
+    if (!activeIncident || !assignedHosp || !isToHospital) {
+      setOsrmHospRoute(null);
+      return;
+    }
+    const existingPts = activeIncident.routeGeoJson?.coordinates?.length || 0;
+    if (existingPts >= 3) {
+      setOsrmHospRoute(null);
+      return;
+    }
+    const origin = effectiveAmb
+      ? { lat: effectiveAmb.lat, lng: effectiveAmb.lng }
+      : activeIncident.pickup;
+    let cancelled = false;
+    fetchRoute(origin, { lat: assignedHosp.lat, lng: assignedHosp.lng }).then((res) => {
+      if (!cancelled && res.geoJson.coordinates.length >= 2) {
+        setOsrmHospRoute(res.geoJson);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeIncident?.id,
+    activeIncident?.assignedHospitalId,
+    activeIncident?.routeGeoJson?.coordinates?.length,
+    isToHospital,
+    assignedHosp?.lat,
+    assignedHosp?.lng,
+  ]);
+
   const hospRoute = useMemo(() => {
+    if (osrmHospRoute) return osrmHospRoute;
     if (!activeIncident) return cachedCrewRoute?.routeGeoJson || null;
     if (activeIncident.routeGeoJson) return activeIncident.routeGeoJson;
     if (!assignedHosp) return null;
     return haversineRouteFallback(activeIncident.pickup, { lat: assignedHosp.lat, lng: assignedHosp.lng }).geoJson;
-  }, [activeIncident, assignedHosp, cachedCrewRoute]);
+  }, [osrmHospRoute, activeIncident, assignedHosp, cachedCrewRoute]);
 
   const handleOpenMaps = () => {
     if (!activeIncident) return;
@@ -342,159 +377,166 @@ export default function CrewHomeScreen() {
 
   return (
     <View style={styles.root}>
+      {/* Full-bleed Blinkit/Uber-style live map */}
       <HospitalMap
         hospitals={hospitalsWithCap}
-        pickup={activeIncident.pickup}
+        pickup={isToHospital ? null : activeIncident.pickup}
         ambulance={effectiveAmb ? { id: effectiveAmb.id, callsign: effectiveAmb.callsign, lat: effectiveAmb.lat, lng: effectiveAmb.lng } : null}
         selectedHospitalId={activeIncident.assignedHospitalId}
         excludedHospitalIds={activeIncident.excludedHospitalIds}
         routeGeoJson={hospRoute}
         pickupRouteGeoJson={pickupRoute}
         monsoonMode={settings.monsoonMode}
-        height={mapHeight}
+        height="100%"
+        bottomPadding={Math.round(screenH * 0.34)}
       />
 
-      <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
-        <View style={styles.handle} />
+      <ExpandableMapSheet
+        peekHeight={Math.round(screenH * 0.33)}
+        peekContent={
+          <>
+            {isViewingStale ? (
+              <View style={styles.staleCard}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.staleTitle}>
+                    STALE • Opened {formatAge(activeIncident.createdAt)}
+                  </Text>
+                  <Text style={styles.staleSub}>Close if this test mission is already done.</Text>
+                </View>
+                <Pressable onPress={() => setOpenedStaleId(null)} style={styles.staleBackBtn}>
+                  <Text style={styles.staleBackText}>← Standby</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
-        {isViewingStale ? (
-          <View style={styles.staleCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.staleTitle}>
-                STALE • Opened {formatAge(activeIncident.createdAt)}
-              </Text>
-              <Text style={styles.staleSub}>Close if this test mission is already done.</Text>
+            <View style={styles.headRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.kicker}>
+                  {isToHospital ? 'DESTINATION HOSPITAL' : 'PICKUP LOCATION'}
+                </Text>
+                <Text style={styles.destTitle} numberOfLines={1}>
+                  {isToHospital
+                    ? activeIncident.assignedHospitalName || 'Hospital'
+                    : activeIncident.pickup.label}
+                </Text>
+                <Text style={styles.destSub}>
+                  {CONDITIONS[activeIncident.condition].label} • S{activeIncident.severity} • Age {activeIncident.ageBand}
+                </Text>
+              </View>
+              <View style={styles.etaBox}>
+                <Text style={styles.etaVal}>
+                  {!isToHospital && pickupDistanceKm !== null
+                    ? `${pickupDistanceKm.toFixed(1)} km`
+                    : formatEta(activeIncident.etaSeconds)}
+                </Text>
+                <Text style={styles.etaLbl}>{isToHospital ? 'ETA' : 'AWAY'}</Text>
+              </View>
             </View>
-            <Pressable onPress={() => setOpenedStaleId(null)} style={styles.staleBackBtn}>
-              <Text style={styles.staleBackText}>← Standby</Text>
-            </Pressable>
-          </View>
-        ) : null}
 
-        <View style={styles.headRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.kicker}>
-              {isToHospital ? 'DESTINATION HOSPITAL' : 'PICKUP LOCATION'}
-            </Text>
-            <Text style={styles.destTitle} numberOfLines={1}>
-              {isToHospital
-                ? activeIncident.assignedHospitalName || 'Hospital'
-                : activeIncident.pickup.label}
-            </Text>
-            <Text style={styles.destSub}>
-              {CONDITIONS[activeIncident.condition].label} • S{activeIncident.severity} • Age {activeIncident.ageBand}
-            </Text>
-          </View>
-          <View style={styles.etaBox}>
-            <Text style={styles.etaVal}>
-              {!isToHospital && pickupDistanceKm !== null
-                ? `${pickupDistanceKm.toFixed(1)} km`
-                : formatEta(activeIncident.etaSeconds)}
-            </Text>
-            <Text style={styles.etaLbl}>{isToHospital ? 'ETA' : 'AWAY'}</Text>
-          </View>
-        </View>
+            <RideProgressBar status={activeIncident.status} />
 
-        <RideProgressBar status={activeIncident.status} />
-
-        {activeIncident.reroutedFromHospital ? (
-          <View style={styles.rerouteNote}>
-            <Text style={styles.rerouteText}>
-              Rerouted from {activeIncident.reroutedFromHospital}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Navigate & Call actions */}
-        <View style={styles.quickRow}>
-          <Pressable onPress={handleOpenMaps} style={styles.quickBtn}>
-            <Navigation size={14} color={colors.tealLight} />
-            <Text style={styles.quickText}>Navigate</Text>
-          </Pressable>
-          {assignedHosp?.phone ? (
-            <Pressable onPress={handleCallHospital} style={styles.quickBtn}>
-              <Phone size={14} color={colors.textSecondary} />
-              <Text style={styles.quickText}>Call ER</Text>
-            </Pressable>
-          ) : null}
-          <Pressable onPress={() => setGpsAttempt((v) => v + 1)} style={styles.quickBtn}>
-            <Crosshair size={14} color={gpsActive ? colors.emerald : colors.amberLight} />
-            <Text style={styles.quickText}>{gpsActive ? 'GPS Live' : 'Retry GPS'}</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.detailCard}>
-          <View style={styles.detailRow}>
-            <Building2 size={15} color={colors.tealLight} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detailText} numberOfLines={1}>
-                ER: <Text style={styles.bold}>{activeIncident.assignedHospitalName || 'Assigning'}</Text>
-              </Text>
-              <Text
-                style={[
-                  styles.erStatus,
-                  {
-                    color:
-                      activeIncident.hospitalAlertStatus === 'accepted'
-                        ? colors.emerald
-                        : colors.amberLight,
-                  },
+            {nextAction ? (
+              <Pressable
+                onPress={() => handleStep(nextAction.status)}
+                disabled={busy !== null}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  { backgroundColor: nextAction.color },
+                  pressed && { opacity: 0.9 },
+                  busy !== null && { opacity: 0.6 },
                 ]}
               >
-                {activeIncident.hospitalAlertStatus === 'accepted'
-                  ? 'ER Confirmed Ready'
-                  : 'Awaiting ER confirmation'}
-              </Text>
+                {busy === nextAction.status ? (
+                  <ActivityIndicator size="small" color="#0B0E11" />
+                ) : (
+                  <>
+                    {nextAction.icon}
+                    <Text style={styles.primaryBtnText}>{nextAction.label}</Text>
+                  </>
+                )}
+              </Pressable>
+            ) : null}
+          </>
+        }
+        expandedContent={
+          <>
+            {activeIncident.reroutedFromHospital ? (
+              <View style={styles.rerouteNote}>
+                <Text style={styles.rerouteText}>
+                  Rerouted from {activeIncident.reroutedFromHospital}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.quickRow}>
+              <Pressable onPress={handleOpenMaps} style={styles.quickBtn}>
+                <Navigation size={14} color={colors.tealLight} />
+                <Text style={styles.quickText}>Navigate</Text>
+              </Pressable>
+              {assignedHosp?.phone ? (
+                <Pressable onPress={handleCallHospital} style={styles.quickBtn}>
+                  <Phone size={14} color={colors.textSecondary} />
+                  <Text style={styles.quickText}>Call ER</Text>
+                </Pressable>
+              ) : null}
+              <Pressable onPress={() => setGpsAttempt((v) => v + 1)} style={styles.quickBtn}>
+                <Crosshair size={14} color={gpsActive ? colors.emerald : colors.amberLight} />
+                <Text style={styles.quickText}>{gpsActive ? 'GPS Live' : 'Retry GPS'}</Text>
+              </Pressable>
             </View>
-          </View>
-          <View style={styles.detailRow}>
-            <MapPin size={15} color={colors.redLight} />
-            <Text style={styles.detailText} numberOfLines={1}>
-              Pickup: <Text style={styles.bold}>{activeIncident.pickup.label}</Text>
-            </Text>
-          </View>
-        </View>
 
-        {nextAction ? (
-          <Pressable
-            onPress={() => handleStep(nextAction.status)}
-            disabled={busy !== null}
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              { backgroundColor: nextAction.color },
-              pressed && { opacity: 0.9 },
-              busy !== null && { opacity: 0.6 },
-            ]}
-          >
-            {busy === nextAction.status ? (
-              <ActivityIndicator size="small" color="#0B0E11" />
-            ) : (
-              <>
-                {nextAction.icon}
-                <Text style={styles.primaryBtnText}>{nextAction.label}</Text>
-              </>
-            )}
-          </Pressable>
-        ) : null}
+            <View style={styles.detailCard}>
+              <View style={styles.detailRow}>
+                <Building2 size={15} color={colors.tealLight} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailText} numberOfLines={1}>
+                    ER: <Text style={styles.bold}>{activeIncident.assignedHospitalName || 'Assigning'}</Text>
+                  </Text>
+                  <Text
+                    style={[
+                      styles.erStatus,
+                      {
+                        color:
+                          activeIncident.hospitalAlertStatus === 'accepted'
+                            ? colors.emerald
+                            : colors.amberLight,
+                      },
+                    ]}
+                  >
+                    {activeIncident.hospitalAlertStatus === 'accepted'
+                      ? 'ER Confirmed Ready'
+                      : 'Awaiting ER confirmation'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.detailRow}>
+                <MapPin size={15} color={colors.redLight} />
+                <Text style={styles.detailText} numberOfLines={1}>
+                  Pickup: <Text style={styles.bold}>{activeIncident.pickup.label}</Text>
+                </Text>
+              </View>
+            </View>
 
-        {activeIncident.assignedHospitalId && !['handover', 'closed'].includes(activeIncident.status) ? (
-          <Pressable
-            onPress={() => setShowRefuseModal(true)}
-            disabled={busy !== null}
-            style={styles.refuseBtn}
-          >
-            <AlertOctagon size={16} color={colors.redLight} />
-            <Text style={styles.refuseText}>Hospital Refused / No Capacity — Reroute</Text>
-          </Pressable>
-        ) : null}
+            {activeIncident.assignedHospitalId && !['handover', 'closed'].includes(activeIncident.status) ? (
+              <Pressable
+                onPress={() => setShowRefuseModal(true)}
+                disabled={busy !== null}
+                style={styles.refuseBtn}
+              >
+                <AlertOctagon size={16} color={colors.redLight} />
+                <Text style={styles.refuseText}>Hospital Refused / No Capacity — Reroute</Text>
+              </Pressable>
+            ) : null}
 
-        {!isOnline ? (
-          <View style={styles.offlineBox}>
-            <WifiOff size={13} color={colors.amberLight} />
-            <Text style={styles.offlineText}>Offline — route cached, updates queued.</Text>
-          </View>
-        ) : null}
-      </ScrollView>
+            {!isOnline ? (
+              <View style={styles.offlineBox}>
+                <WifiOff size={13} color={colors.amberLight} />
+                <Text style={styles.offlineText}>Offline — route cached, updates queued.</Text>
+              </View>
+            ) : null}
+          </>
+        }
+      />
 
       {/* Structured Refusal Reason Modal (prevents accidental one-tap reroutes) */}
       <Modal visible={showRefuseModal} transparent animationType="fade" onRequestClose={() => setShowRefuseModal(false)}>

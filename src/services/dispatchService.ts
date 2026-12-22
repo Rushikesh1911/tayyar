@@ -281,7 +281,7 @@ export async function updateCrewIncidentStatus(
   if (status === 'handover') timestampPatch.handoverAt = now;
   if (status === 'closed') timestampPatch.closedAt = now;
 
-  // When patient boards or departs to hospital, clear stale pickup route & refresh hospital ETA from live GPS
+  // When patient boards or departs to hospital, clear stale pickup route & fetch real OSRM road route from live GPS
   let routePatch: Partial<Incident> = {};
   if (status === 'onboard' || status === 'enroute_hospital') {
     const amb = incident.crewId ? store.ambulances.find((a) => a.id === incident.crewId) : null;
@@ -289,7 +289,10 @@ export async function updateCrewIncidentStatus(
       ? store.hospitals.find((h) => h.id === incident.assignedHospitalId)
       : null;
     if (amb && hosp) {
-      const r = haversineRouteFallback({ lat: amb.lat, lng: amb.lng }, { lat: hosp.lat, lng: hosp.lng });
+      const r = await fetchRoute(
+        { lat: amb.lat, lng: amb.lng },
+        { lat: hosp.lat, lng: hosp.lng }
+      );
       routePatch = {
         pickupRouteGeoJson: null,
         pickupEtaSeconds: 0,
