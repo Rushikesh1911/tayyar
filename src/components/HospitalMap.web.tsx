@@ -82,11 +82,25 @@ function MapViewportSync({
   const key = fitPoints.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).slice(0, 4).join('|');
 
   useEffect(() => {
-    if (fitPoints.length >= 2) {
-      map.fitBounds(fitPoints, { padding: [46, 46], maxZoom: 15, animate: true });
-    } else if (fitPoints.length === 1) {
-      map.setView(fitPoints[0], 14, { animate: true });
+    const raw = map as unknown as { _mapPane?: HTMLElement; _container?: HTMLElement };
+    if (!raw || !raw._mapPane || !raw._container) return;
+    try {
+      map.stop();
+      if (fitPoints.length >= 2) {
+        map.fitBounds(fitPoints, { padding: [46, 46], maxZoom: 15, animate: false });
+      } else if (fitPoints.length === 1) {
+        map.setView(fitPoints[0], 14, { animate: false });
+      }
+    } catch {
+      // Ignore Leaflet pan/zoom race if container unmounts mid-transition
     }
+    return () => {
+      try {
+        map.stop();
+      } catch {
+        // ignore
+      }
+    };
   }, [map, key]);
 
   return null;
