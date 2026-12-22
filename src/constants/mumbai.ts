@@ -39,6 +39,10 @@ export const MUMBAI_PICKUP_PRESETS: PickupLocation[] = [
   { lat: 19.2392, lng: 73.1288, label: 'Kalyan West (Station Rd)' },
   { lat: 19.2098, lng: 72.9718, label: 'Thane West (Cadbury Jct)' },
   { lat: 19.1726, lng: 72.9425, label: 'Mulund Check Naka' },
+  { lat: 19.0176, lng: 72.8428, label: 'Dadar TT Circle' },
+  { lat: 19.0544, lng: 72.8402, label: 'Bandra West (Linking Rd)' },
+  { lat: 19.1197, lng: 72.8464, label: 'Andheri West (SV Rd)' },
+  { lat: 19.0771, lng: 72.9986, label: 'Vashi Sector 17, Navi Mumbai' },
 ];
 
 /**
@@ -267,6 +271,170 @@ export const MUMBAI_HOSPITALS: Hospital[] = [
     feedStatus: 'none', // Fallback demo #3
     phone: '022-25564069',
   },
+
+  // --- ULHASNAGAR ---
+  {
+    id: 'central-ulhasnagar',
+    name: 'Central Hospital Ulhasnagar',
+    shortName: 'Central Ulhasnagar',
+    type: 'KDMC',
+    lat: 19.2215,
+    lng: 73.1645,
+    area: 'Ulhasnagar',
+    capabilities: ['CT', 'trauma', 'obstetric', 'ventilator'],
+    feedStatus: 'none', // Fallback demo #4
+    phone: '0251-2706110',
+  },
+
+  // --- ADDITIONAL THANE ---
+  {
+    id: 'hiranandani-thane',
+    name: 'Hiranandani Hospital Thane',
+    shortName: 'Hiranandani Thane',
+    type: 'private',
+    lat: 19.2545,
+    lng: 72.9822,
+    area: 'Ghodbunder Rd, Thane West',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-25458666',
+  },
+  {
+    id: 'civil-thane',
+    name: 'Thane Civil Hospital',
+    shortName: 'Thane Civil',
+    type: 'BMC',
+    lat: 19.1984,
+    lng: 72.9781,
+    area: 'Thane West',
+    capabilities: ['CT', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'simulated',
+    phone: '022-25471541',
+  },
+
+  // --- MUMBAI CENTRAL & SOUTH ---
+  {
+    id: 'kem-parel',
+    name: 'KEM Hospital (King Edward Memorial)',
+    shortName: 'KEM Parel',
+    type: 'BMC',
+    lat: 19.0023,
+    lng: 72.8421,
+    area: 'Parel, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-24107000',
+  },
+  {
+    id: 'sion-ltmg',
+    name: 'LTMG Sion Hospital',
+    shortName: 'Sion Hospital',
+    type: 'BMC',
+    lat: 19.0371,
+    lng: 72.8594,
+    area: 'Sion, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-24063000',
+  },
+  {
+    id: 'jj-byculla',
+    name: 'Sir J.J. Group of Hospitals',
+    shortName: 'JJ Byculla',
+    type: 'BMC',
+    lat: 18.9628,
+    lng: 72.8339,
+    area: 'Byculla, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'simulated',
+    phone: '022-23735555',
+  },
+  {
+    id: 'hinduja-mahim',
+    name: 'P.D. Hinduja Hospital Mahim',
+    shortName: 'Hinduja Mahim',
+    type: 'private',
+    lat: 19.0332,
+    lng: 72.8384,
+    area: 'Mahim, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-24449199',
+  },
+  {
+    id: 'jaslok-pedder',
+    name: 'Jaslok Hospital & Research Centre',
+    shortName: 'Jaslok Pedder Rd',
+    type: 'private',
+    lat: 18.9716,
+    lng: 72.8096,
+    area: 'Pedder Rd, South Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-40173333',
+  },
+
+  // --- MUMBAI SUBURBS & MIRA ROAD ---
+  {
+    id: 'lilavati-bandra',
+    name: 'Lilavati Hospital & Research Centre',
+    shortName: 'Lilavati Bandra',
+    type: 'private',
+    lat: 19.0511,
+    lng: 72.8292,
+    area: 'Bandra West, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-26568000',
+  },
+  {
+    id: 'kokilaben-andheri',
+    name: 'Kokilaben Dhirubhai Ambani Hospital',
+    shortName: 'Kokilaben Andheri',
+    type: 'private',
+    lat: 19.1311,
+    lng: 72.8258,
+    area: 'Andheri West, Mumbai',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-42696969',
+  },
+  {
+    id: 'cooper-juhu',
+    name: 'Dr. R.N. Cooper Municipal Hospital',
+    shortName: 'Cooper Juhu',
+    type: 'BMC',
+    lat: 19.1079,
+    lng: 72.8364,
+    area: 'Vile Parle West, Mumbai',
+    capabilities: ['CT', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'simulated',
+    phone: '022-26207254',
+  },
+  {
+    id: 'rajawadi-ghatkopar',
+    name: 'Rajawadi Municipal Hospital',
+    shortName: 'Rajawadi Ghatkopar',
+    type: 'BMC',
+    lat: 19.0785,
+    lng: 72.9052,
+    area: 'Ghatkopar East, Mumbai',
+    capabilities: ['CT', 'trauma', 'obstetric', 'ventilator'],
+    feedStatus: 'simulated',
+    phone: '022-21024150',
+  },
+  {
+    id: 'wockhardt-mira',
+    name: 'Wockhardt Hospital Mira Road',
+    shortName: 'Wockhardt Mira Rd',
+    type: 'private',
+    lat: 19.2813,
+    lng: 72.8685,
+    area: 'Mira Road East',
+    capabilities: ['CT', 'cathlab', 'trauma', 'NICU', 'obstetric', 'ventilator'],
+    feedStatus: 'live',
+    phone: '022-28556000',
+  },
 ];
 
 export const INITIAL_AMBULANCES: Ambulance[] = [
@@ -381,23 +549,53 @@ function seeded(idx: number, salt: number): number {
 export function buildInitialCapacities(now: number = Date.now()): Record<string, HospitalCapacity> {
   const map: Record<string, HospitalCapacity> = {};
 
+  // Deliberate critical/overloaded ER sites across MMR so readiness heatmap & map show realistic stress
+  const criticalOverrides: Record<string, { icu: number; vent: number; er: number }> = {
+    'neptune-dombivli': { icu: 0, vent: 0, er: 95 },
+    'vedant-kalyan': { icu: 0, vent: 1, er: 92 },
+    'civil-thane': { icu: 0, vent: 0, er: 96 },
+    'kem-parel': { icu: 0, vent: 1, er: 94 },
+    'sion-ltmg': { icu: 0, vent: 0, er: 97 },
+    'rajawadi-ghatkopar': { icu: 0, vent: 1, er: 93 },
+  };
+
+  // Busy (moderate ~48-66) sites for balanced Ready / Busy / Critical / No-feed coverage
+  const busyOverrides: Record<string, { icu: number; vent: number; er: number }> = {
+    'rr-dombivli': { icu: 3, vent: 3, er: 58 },
+    'srv-mamata-dombivli': { icu: 3, vent: 3, er: 60 },
+    'jj-byculla': { icu: 3, vent: 3, er: 64 },
+    'cooper-juhu': { icu: 3, vent: 3, er: 62 },
+    'fortis-vashi': { icu: 3, vent: 3, er: 59 },
+    'optilife-palava': { icu: 3, vent: 3, er: 55 },
+  };
+
   MUMBAI_HOSPITALS.forEach((h, idx) => {
     const isMajor = h.capabilities.length >= 6;
     const isPublic = h.type === 'KDMC' || h.type === 'BMC';
     const hasCap = (c: string) => h.capabilities.includes(c as never);
+    const crit = criticalOverrides[h.id];
+    const busy = busyOverrides[h.id];
 
-    const baseIcu = isMajor ? 5 : 3;
-    const icuFree =
-      h.id === 'aims-dombivli'
-        ? 6
-        : h.id === 'icon-dombivli'
-        ? 4
-        : Math.max(1, Math.round(baseIcu + (seeded(idx, 1) - 0.3) * 5));
-    const ventFree = Math.max(1, Math.round(icuFree * 0.8 + seeded(idx, 2) * 2));
-    const erLoad = Math.min(
-      95,
-      Math.max(20, Math.round((isPublic ? 68 : 42) + (seeded(idx, 3) - 0.4) * 35))
-    );
+    const baseIcu = isMajor ? 6 : 3;
+    const icuFree = crit
+      ? crit.icu
+      : busy
+      ? busy.icu
+      : h.id === 'aims-dombivli'
+      ? 6
+      : h.id === 'icon-dombivli'
+      ? 4
+      : Math.max(3, Math.round(baseIcu + (seeded(idx, 1) - 0.25) * 4));
+    const ventFree = crit
+      ? crit.vent
+      : busy
+      ? busy.vent
+      : Math.max(2, Math.round(icuFree * 0.8 + seeded(idx, 2) * 2));
+    const erLoad = crit
+      ? crit.er
+      : busy
+      ? busy.er
+      : Math.min(55, Math.max(18, Math.round((isPublic ? 48 : 30) + seeded(idx, 3) * 22)));
 
     const bloodGroups: BloodGroup[] = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
     const bloodByGroup = {} as Record<BloodGroup, number>;
@@ -415,18 +613,31 @@ export function buildInitialCapacities(now: number = Date.now()): Record<string,
         ? Math.round(seeded(idx, 20) * 60 * 1000)
         : Math.round((1 + seeded(idx, 21) * 3) * 60 * 1000);
 
-    // Realistic capacity gap for demo: Neptune starts with 0 ICU so matcher picks AIMS/Icon
     map[h.id] = {
-      icuFree: h.id === 'neptune-dombivli' ? 0 : icuFree,
+      icuFree,
       ventFree,
       bloodByGroup,
-      specialists: {
-        cardiologist: hasCap('cathlab') ? Math.max(1, Math.round(1 + seeded(idx, 31) * 2)) : 0,
-        neurosurgeon: hasCap('CT') ? Math.max(1, Math.round(seeded(idx, 32) * 2.2)) : 0,
-        trauma: hasCap('trauma') ? Math.max(1, Math.round(1 + seeded(idx, 33) * 2)) : 0,
-        obstetric: hasCap('obstetric') ? Math.max(1, Math.round(1 + seeded(idx, 34) * 2)) : 0,
-      },
-      erLoad: h.id === 'neptune-dombivli' ? 91 : erLoad,
+      specialists: crit
+        ? {
+            cardiologist: hasCap('cathlab') ? 1 : 0,
+            neurosurgeon: 0,
+            trauma: hasCap('trauma') ? 1 : 0,
+            obstetric: 0,
+          }
+        : busy
+        ? {
+            cardiologist: hasCap('cathlab') ? 1 : 0,
+            neurosurgeon: hasCap('CT') ? 1 : 0,
+            trauma: hasCap('trauma') ? 1 : 0,
+            obstetric: hasCap('obstetric') ? 1 : 0,
+          }
+        : {
+            cardiologist: hasCap('cathlab') ? Math.max(2, Math.round(2 + seeded(idx, 31) * 2)) : 0,
+            neurosurgeon: hasCap('CT') ? Math.max(1, Math.round(1 + seeded(idx, 32) * 2)) : 0,
+            trauma: hasCap('trauma') ? Math.max(1, Math.round(1 + seeded(idx, 33) * 2)) : 0,
+            obstetric: hasCap('obstetric') ? Math.max(1, Math.round(1 + seeded(idx, 34) * 2)) : 0,
+          },
+      erLoad,
       updatedAt: now - ageOffset,
       source: 'simulated',
     };
