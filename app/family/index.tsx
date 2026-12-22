@@ -156,18 +156,6 @@ export default function FamilyBookScreen() {
         <HospitalMap
           hospitals={hospitalsWithCap}
           pickup={pickup}
-          ambulance={
-            nearestFreeAmb
-              ? {
-                  id: nearestFreeAmb.amb.id,
-                  callsign: nearestFreeAmb.amb.callsign,
-                  lat: nearestFreeAmb.amb.lat,
-                  lng: nearestFreeAmb.amb.lng,
-                }
-              : null
-          }
-          selectedHospitalId={topHospital?.hospitalId || null}
-          routeGeoJson={topHospital?.routeGeoJson || null}
           monsoonMode={settings.monsoonMode}
           onMapClick={(lat, lng) =>
             setPickup({ lat, lng, label: `Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})` })
@@ -179,7 +167,11 @@ export default function FamilyBookScreen() {
           <View style={[styles.liveDot, { backgroundColor: freeCount > 0 ? colors.emerald : colors.amber }]} />
           <Text style={styles.floatPillText}>
             {freeCount > 0
-              ? `${freeCount} unit${freeCount > 1 ? 's' : ''} nearby${nearestFreeAmb ? ` • ${nearestFreeAmb.km.toFixed(1)} km` : ''}`
+              ? `${freeCount} unit${freeCount > 1 ? 's' : ''} available${
+                  nearestFreeAmb && nearestFreeAmb.km <= 15
+                    ? ` • ~${nearestFreeAmb.km.toFixed(1)} km away`
+                    : ' in MMR'
+                }`
               : 'All units busy — dispatcher assigns next'}
           </Text>
         </View>
@@ -314,13 +306,14 @@ export default function FamilyBookScreen() {
           </View>
         </View>
 
-        {/* Recommended Ready Hospital preview */}
+        {/* Estimated Ready Hospital preview (assigned live by Dispatcher after booking) */}
         {topHospital ? (
           <View style={styles.destPreview}>
             <View style={styles.destIcon}>
               <Building2 size={17} color={colors.tealLight} />
             </View>
             <View style={{ flex: 1 }}>
+              <Text style={styles.kicker}>SUGGESTED READY ER • DISPATCHER CONFIRMS</Text>
               <Text style={styles.destTitle} numberOfLines={1}>
                 {topHospital.hospitalName}
               </Text>
