@@ -172,7 +172,7 @@ export default function FamilyTrackTab() {
 
   const handleShare = () => {
     if (!incident) return;
-    const url = `https://tayyar-79d5b.web.app/track?id=${incident.id}&t=${incident.trackToken}`;
+    const url = `https://tayyar-mumbai.vercel.app/track?id=${incident.id}&t=${incident.trackToken}`;
     Share.share({
       message: `Track Tayyar ambulance status (${incident.assignedHospitalName || 'assigning ER'}): ${url}`,
     }).catch(() => {});
