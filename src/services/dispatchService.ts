@@ -264,7 +264,8 @@ export async function cancelEmergencyRequest(incidentId: string): Promise<void> 
 export async function updateCrewIncidentStatus(
   incidentId: string,
   status: IncidentStatus,
-  extraDetail?: string
+  extraDetail?: string,
+  preserveLiveGps?: boolean
 ): Promise<void> {
   const store = useAppStore.getState();
   const incident = store.incidents.find((i) => i.id === incidentId);
@@ -355,8 +356,11 @@ export async function updateCrewIncidentStatus(
         : 'dispatched';
 
     if (status !== 'closed' || ownsAmbulance) {
+      const shouldAnchorAtHospital =
+        ['arrived', 'handover', 'closed'].includes(status) &&
+        !(status === 'closed' && preserveLiveGps);
       const destHosp =
-        ['arrived', 'handover', 'closed'].includes(status) && incident.assignedHospitalId
+        shouldAnchorAtHospital && incident.assignedHospitalId
           ? store.hospitals.find((h) => h.id === incident.assignedHospitalId)
           : null;
       await updateAmbulanceDoc(incident.crewId, {

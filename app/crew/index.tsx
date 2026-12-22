@@ -242,7 +242,17 @@ export default function CrewHomeScreen() {
     if (!activeIncident) return;
     setBusy(nextStatus);
     try {
-      await updateCrewIncidentStatus(activeIncident.id, nextStatus);
+      await updateCrewIncidentStatus(
+        activeIncident.id,
+        nextStatus,
+        undefined,
+        nextStatus === 'closed' && gpsActive
+      );
+      if (nextStatus === 'closed') {
+        setOpenedStaleId(null);
+        // Immediately refresh live device GPS so Standby shows the crew's real current position
+        setGpsAttempt((v) => v + 1);
+      }
     } catch (err) {
       addToast({ type: 'error', title: 'Update failed', detail: err instanceof Error ? err.message : 'Try again.' });
     } finally {
